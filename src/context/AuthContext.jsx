@@ -7,6 +7,7 @@ import { APP } from "../constants/Content.js";
 import { getMe, login as loginRequest, setUnauthorizedHandler } from "../services/api.js";
 import { getRoleLoginRoute } from "../constants/routes.js";
 
+
 const AuthContext = createContext(null);
 
 /** Provides the authenticated user and session actions. */
