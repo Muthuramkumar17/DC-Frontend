@@ -1,58 +1,33 @@
-# Bathroom Cleaning Operations — Phase 1
+# DC Operations Frontend
 
-React + MUI implementation of the Enterprise Toilet Cleaning Booking Management System, scoped to the agreed build order:
+React 18 + Vite + MUI 6 client for the Deep Cleaning operations API.
 
-1. **Customers** — list, create (with first service address + duplicate-mobile check), Customer 360 profile (Overview / Addresses / Bookings / Subscriptions tabs)
-2. **Bookings** — list, 3-step new booking wizard with server-calculated pricing, atomic confirmation, booking detail
-3. **Subscriptions** — list, detail with immutable period history and per-period visit schedules, renewal
-
-Every other module in the nav (Visits, Payments, Invoices, Reports, Masters, Administration, Settings) is wired into routing and the sidebar but currently shows a "coming up next" placeholder, so the navigation structure matches the full spec even though only the first three modules are built out.
-
-## Stack
-
-React 18 · MUI 6 (+ MUI X DataGrid, MUI X Date Pickers) · React Router 6 · React Hook Form + Zod · TanStack Query · dayjs
-
-## Getting started
+## Setup
 
 ```bash
+cd frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
 
-Then open the printed local URL (default `http://localhost:5173`).
+The example environment uses the deployed API. To use a local backend, set `VITE_API_BASE_URL=/api`; the Vite dev server proxies that prefix to `http://localhost:5000`. Start the backend first.
 
-> **Note on this build:** this project was written in a sandboxed environment with no internet access, so `npm install` / `npm run dev` could not be executed or verified end-to-end before handing it off. Every file was statically checked (JSX/JS syntax, all relative imports resolving, all named imports matching real exports, all hooks and JSX components properly imported) — see "What was verified" below — but a first `npm install && npm run dev` locally may still surface small issues (a prop mismatch, a v6/v7 MUI API edge case) that only show up at runtime. Treat this as a strong first draft to run and iterate on, not a guaranteed zero-bug build.
+## Env
 
-## Data layer
+- `VITE_API_BASE_URL` — API base URL. Defaults to `https://dc-backend-c3e5.onrender.com/api`.
+- For local backend development, set it to `/api` to use the Vite proxy to `http://localhost:5000`.
 
-There is no backend yet. `src/api/db.js` is an in-memory mock database (persisted to `localStorage` so your data survives a refresh) that the `src/api/customers.js`, `bookings.js`, and `subscriptions.js` modules read and write through async functions shaped like real API calls (`await`, thrown errors on invalid state, etc.). This means:
+## Product images
 
-- Swapping in a real backend later is a matter of replacing the bodies of those functions with `fetch`/axios calls — the screens themselves talk to `customers.js` / `bookings.js` / `subscriptions.js`, never to `db.js` directly.
-- The **atomic booking confirmation** rule from the spec is implemented in `bookings.js` (`confirmBooking`): payment, invoice, subscription (find-or-create), period, and visits are all created synchronously in one function before a single `saveDb()` call, and a thrown error partway through leaves nothing persisted.
-- **Renewals never touch prior periods**: `subscriptions.js` (`renewSubscription`) only ever inserts a new period/booking/payment/invoice/visit set and marks the previous period `Expired` — it never mutates old records.
-- Seed data (3 customers with one address each) is created on first run so the app isn't empty.
+Product images can be uploaded as JPEG, PNG, or WebP files up to 5 MB. The backend validates and stores them in the MongoDB GridFS bucket `productImages`, then serves them through the product image endpoint. Ensure MongoDB is connected and configure `VITE_API_BASE_URL` to the public API base (including `/api`) when deploying the frontend separately.
 
-To wipe local data during testing, run this in the browser console:
-```js
-localStorage.removeItem('tco_mock_db_v1'); location.reload();
-```
+## Scripts
 
-## What was verified (statically, without a live build)
+- `npm run dev` — local dev
+- `npm run build` — production bundle
+- `npm run preview` — serve the bundle
 
-- Every `.js`/`.jsx` file parses as valid JS/JSX (esbuild syntax check, 0 errors)
-- Every relative import path resolves to a real file, and every named import matches a real named export (esbuild bundle with only third-party packages marked external, 0 warnings)
-- Every JSX component tag (`<Foo ... />`) has a matching import or local declaration in its file (custom script, 0 problems)
-- Every React/React Query/React Hook Form hook call (`useXxx(...)`) has a matching import in its file (custom script, 0 problems)
+## Deploy
 
-What this *doesn't* catch: prop-shape mismatches, incorrect MUI component API usage, and other logic bugs that only a real bundler + browser would surface. If `npm run dev` throws on first run, the error message plus file/line will make it quick to fix.
-
-## Design notes
-
-- Palette is a deep teal ("clean/water", not the generic AI-cream/terracotta default) with amber reserved for money/attention states — see `src/theme.js` for the rationale.
-- Business IDs (`CUS-000124`, `BKG-20260911-000014`, `INV/2026-27/000214`, etc.) are rendered in a monospace face everywhere via `EntityLink` and `Money`, since they're the load-bearing content of an ops tool like this.
-- `EntityLink` currently only routes for Customer / Booking / Subscription (the built modules); Address/Payment/Invoice/Period/Visit render as styled, copyable text until their detail routes are built in a later phase.
-
-## Next phase
-
-Visits (calendar/today/day/area views + worksheets), Payments, Invoices, Reports, Masters CRUD screens, and Administration (Users/Roles/Audit Logs), per the implementation sequence in the original spec.
-# DC-Frontend
+Push the frontend folder to Vercel. `vercel.json` rewrites all routes to `index.html`. Set `VITE_API_BASE_URL` in the hosting environment to the public API base, such as `https://dc-backend-c3e5.onrender.com/api`.
