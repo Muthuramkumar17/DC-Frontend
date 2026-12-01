@@ -14,52 +14,64 @@ import ConstructionOutlined from "@mui/icons-material/ConstructionOutlined";
 import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
 import { idOf } from "../../utils/format.js";
-import { getProductVisual } from "./orderTrackingConfig.js";
+import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 
 const nameOf = (product) => product?.productName || product?.name || "Product";
 
-const ProductTile = ({ product, inCartQty, onSelect }) => {
+const ProductTile = ({ product, inCartQty, onSelect, disabled = false }) => {
   const theme = useTheme();
   const visual = getProductVisual(nameOf(product), theme, product.imageUrl);
   const Icon = visual.Icon;
   const isSelected = Boolean(inCartQty);
+  const defaultShadow = isSelected
+    ? `0 6px 20px ${alpha(theme.palette.primary.main, 0.16)}`
+    : "0 2px 8px rgba(15, 23, 42, 0.05)";
 
   return (
     <Box
       component="button"
       type="button"
+      disabled={disabled}
       onClick={() => onSelect(product)}
-      aria-label={`Select ${nameOf(product)}`}
+      aria-label={
+        disabled
+          ? `${nameOf(product)} requires a separate site visit order`
+          : `Select ${nameOf(product)}`
+      }
       sx={{
         all: "unset",
         boxSizing: "border-box",
-        cursor: "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
         display: "flex",
         flexDirection: "column",
         borderRadius: "16px",
         border: "1.5px solid",
-        borderColor: isSelected
-          ? "primary.main"
-          : alpha(theme.palette.divider, 0.9),
+        borderColor: disabled
+          ? alpha(theme.palette.divider, 0.9)
+          : isSelected
+            ? "primary.main"
+            : alpha(theme.palette.divider, 0.9),
         bgcolor: "background.paper",
         overflow: "hidden",
         position: "relative",
-        boxShadow: isSelected
-          ? `0 6px 20px ${alpha(theme.palette.primary.main, 0.16)}`
-          : "0 2px 8px rgba(15, 23, 42, 0.05)",
+        boxShadow: defaultShadow,
+        opacity: disabled ? 0.52 : 1,
+        filter: disabled ? "grayscale(0.9)" : "none",
         transition: "all 220ms cubic-bezier(0.4, 0, 0.2, 1)",
         "&:hover": {
-          transform: "translateY(-4px)",
-          boxShadow: `0 12px 28px ${alpha(theme.palette.primary.main, 0.12)}, 0 4px 12px rgba(0,0,0,0.06)`,
-          borderColor: "primary.main",
+          transform: disabled ? "none" : "translateY(-4px)",
+          boxShadow: disabled
+            ? defaultShadow
+            : `0 12px 28px ${alpha(theme.palette.primary.main, 0.12)}, 0 4px 12px rgba(0,0,0,0.06)`,
+          borderColor: disabled ? alpha(theme.palette.divider, 0.9) : "primary.main",
         },
         "&:hover .tile-img": {
-          transform: "scale(1.06)",
+          transform: disabled ? "none" : "scale(1.06)",
         },
         "&:hover .tile-arrow-btn": {
-          bgcolor: "primary.main",
-          color: "primary.contrastText",
-          transform: "translateX(2px)",
+          bgcolor: disabled ? alpha(theme.palette.primary.main, 0.08) : "primary.main",
+          color: disabled ? "primary.main" : "primary.contrastText",
+          transform: disabled ? "none" : "translateX(2px)",
         },
         "&:focus-visible": {
           outline: `2px solid ${theme.palette.primary.main}`,
@@ -84,6 +96,7 @@ const ProductTile = ({ product, inCartQty, onSelect }) => {
             src={visual.image}
             alt={nameOf(product)}
             loading="lazy"
+            onError={(event) => handleProductImageError(event, visual.fallbackImage)}
             sx={{
               width: "100%",
               height: "100%",
@@ -161,7 +174,7 @@ const ProductTile = ({ product, inCartQty, onSelect }) => {
             }}
           >
             <CheckCircleRounded sx={{ fontSize: 14 }} />
-            {inCartQty} in cart
+            {product.requiresSiteVisit ? "In cart" : `${inCartQty} in cart`}
           </Box>
         ) : null}
       </Box>
@@ -196,14 +209,18 @@ const ProductTile = ({ product, inCartQty, onSelect }) => {
           <Typography
             variant="caption"
             sx={{
-              color: isSelected ? "primary.main" : "text.secondary",
+              color: disabled ? "text.secondary" : isSelected ? "primary.main" : "text.secondary",
               fontWeight: 500,
               fontSize: "0.75rem",
               display: "block",
               mt: 0.35,
             }}
           >
-            {isSelected ? "Tap to edit options" : "Choose options"}
+            {disabled
+              ? "Separate order required"
+              : isSelected
+                ? "Tap to edit options"
+                : "Choose options"}
           </Typography>
         </Box>
 
@@ -233,7 +250,13 @@ const ProductTile = ({ product, inCartQty, onSelect }) => {
 };
 
 /** Grid of selectable products. `cartQtyByProduct` maps productId → quantity in cart. */
-export const ProductCatalog = ({ products, cartQtyByProduct = {}, onSelect, loading = false }) => {
+export const ProductCatalog = ({
+  products,
+  cartQtyByProduct = {},
+  onSelect,
+  loading = false,
+  siteVisitProductsDisabled = false,
+}) => {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -315,6 +338,7 @@ export const ProductCatalog = ({ products, cartQtyByProduct = {}, onSelect, load
                 key={idOf(product)}
                 product={product}
                 inCartQty={cartQtyByProduct[idOf(product)] || 0}
+                disabled={siteVisitProductsDisabled && Boolean(product.requiresSiteVisit)}
                 onSelect={onSelect}
               />
             ))}

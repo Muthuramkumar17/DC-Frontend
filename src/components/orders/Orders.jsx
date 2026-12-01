@@ -1,6 +1,6 @@
 /**
  * @file Orders.jsx
- * @description Order list with unified Order Event progress + status column,
+ * @description Order list with backend-defined order status,
  *   Scheduled Time & Date, multi-product dropdown popover, theme.palette styling,
  *   smooth transitions, unified centered Order Tracking modal, and acknowledgement slip printing.
  */
@@ -49,7 +49,6 @@ import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import ListAltOutlined from "@mui/icons-material/ListAltOutlined";
 import LocalShippingOutlined from "@mui/icons-material/LocalShippingOutlined";
-import MoreHoriz from "@mui/icons-material/MoreHoriz";
 import PrintOutlined from "@mui/icons-material/PrintOutlined";
 import RefreshOutlined from "@mui/icons-material/RefreshOutlined";
 import RestartAlt from "@mui/icons-material/RestartAlt";
@@ -84,8 +83,11 @@ import {
   computeOrderProgress,
   formatShortDate,
   formatSlotTimeLabel,
+  formatVariantLabel,
   getProductVisual,
+  handleProductImageError,
   getStatusThemeMeta,
+  isTerminalOrderStatus,
   refId,
 } from "./orderTrackingConfig.js";
 
@@ -114,17 +116,6 @@ const DATE_PRESETS = [
   { id: "30D", label: "Last 30 Days" },
 ];
 
-const formatVariantText = (variant) => {
-  if (!variant) return "Standard";
-  if (Array.isArray(variant.variantCombination) && variant.variantCombination.length) {
-    return variant.variantCombination
-      .map((entry) => entry?.valueId?.value || entry?.valueId?.name || entry?.value)
-      .filter(Boolean)
-      .join(" · ");
-  }
-  return variant.variantName || variant.name || "Standard";
-};
-
 /** Retryable error strip. */
 const ErrorPanel = ({ error, onRetry }) => (
   <ErrorBanner elevation={0}>
@@ -133,96 +124,37 @@ const ErrorPanel = ({ error, onRetry }) => (
   </ErrorBanner>
 );
 
-/** Order Event cell: 4-node progress stepper with status tooltip (Pending, In Progress, etc.). */
-const OrderEventCell = ({ order, orderStatuses = [] }) => {
+/** Displays the backend-defined current status as wording rather than a stepper. */
+const OrderStatusCell = ({ order, orderStatuses = [] }) => {
   const theme = useTheme();
-  const { steps, activeIndex, isCancelled, progressPercent, status } = computeOrderProgress(order);
+  const isSiteVisit = Boolean(
+    order?.requiresSiteVisit ||
+    order?.fulfillmentGroups?.some((group) => group.type === "SITE_VISIT") ||
+    order?.items?.some((item) => item.scheduleGroupKey === "SITE_VISIT"),
+  );
+  const { status } = computeOrderProgress(order, null, isSiteVisit, orderStatuses);
   const statusMeta = getStatusThemeMeta(theme, status, orderStatuses);
   const StatusIcon = statusMeta.Icon;
-  const activeColor = isCancelled ? theme.palette.error.main : theme.palette.primary.main;
-  const trackColor = theme.palette.divider;
-
   return (
-    <Tooltip
-      arrow
-      placement="top"
-      title={
-        <Stack direction="row" spacing={0.6} alignItems="center">
-          <StatusIcon sx={{ fontSize: 14 }} />
-          <span>{statusMeta.label}</span>
-        </Stack>
-      }
-    >
-      <Box
+    <Box sx={{ display: "flex", justifyContent: "flex-start" }}>
+      <Chip
+        icon={<StatusIcon sx={{ fontSize: 16 }} />}
+        label={statusMeta.label}
+        size="small"
         sx={{
-          position: "relative",
-          width: "100%",
-          maxWidth: 210,
-          mx: "auto",
-          py: 0.5,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
+          height: 24,
+          bgcolor: statusMeta.bg,
+          color: statusMeta.color,
+          border: `1px solid ${statusMeta.border}`,
+          fontWeight: 700,
+          "& .MuiChip-icon": { color: "inherit" },
         }}
-      >
-        <Box
-          sx={{
-            position: "absolute",
-            left: 11,
-            right: 11,
-            top: "50%",
-            height: 2.5,
-            transform: "translateY(-50%)",
-            bgcolor: trackColor,
-            borderRadius: 99,
-            zIndex: 0,
-          }}
-        >
-          <Box
-            sx={{
-              height: "100%",
-              width: `${progressPercent}%`,
-              bgcolor: activeColor,
-              borderRadius: 99,
-              transition: "width 400ms cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-          />
-        </Box>
-
-        {steps.map((step, index) => {
-          const isReached = index <= activeIndex;
-          const isCurrent = index === activeIndex;
-          const StepIcon = step.Icon;
-          return (
-            <Box
-              key={step.key}
-              sx={{
-                position: "relative",
-                zIndex: 1,
-                width: 22,
-                height: 22,
-                borderRadius: "50%",
-                display: "grid",
-                placeItems: "center",
-                bgcolor: isReached ? activeColor : theme.palette.background.paper,
-                color: isReached ? theme.palette.primary.contrastText : theme.palette.text.disabled,
-                border: "1.5px solid",
-                borderColor: isReached ? activeColor : trackColor,
-                boxShadow: isCurrent ? `0 0 0 3px ${alpha(activeColor, 0.16)}` : "none",
-                transition: "transform 180ms ease, box-shadow 180ms ease",
-                "&:hover": { transform: "scale(1.12)" },
-              }}
-            >
-              <StepIcon sx={{ fontSize: 12 }} />
-            </Box>
-          );
-        })}
-      </Box>
-    </Tooltip>
+      />
+    </Box>
   );
 };
 
-/** Order list with unified Order Event column, multi-product dropdown, and centered Order Tracking modal. */
+/** Order list with status wording, multi-product dropdown, and centered Order Tracking modal. */
 export const Orders = ({ onNavigateNew }) => {
   const theme = useTheme();
   const navigate = useNavigate();
@@ -258,13 +190,14 @@ export const Orders = ({ onNavigateNew }) => {
   const [statusMenuAnchor, setStatusMenuAnchor] = useState(null);
   const [dateMenuAnchor, setDateMenuAnchor] = useState(null);
   const [filterMenuAnchor, setFilterMenuAnchor] = useState(null);
-  const [rowMenuState, setRowMenuState] = useState({ anchor: null, row: null });
   const [productPopoverState, setProductPopoverState] = useState({ anchor: null, row: null });
 
   const [lookups, setLookups] = useState({
     customers: {},
     products: {},
     variants: {},
+    attributes: {},
+    attributeValues: {},
     timeSlots: {},
     addresses: {},
   });
@@ -291,9 +224,11 @@ export const Orders = ({ onNavigateNew }) => {
       listCustomers({ limit: 500 }).catch(() => ({ data: [] })),
       listMaster("products", { limit: 300 }).catch(() => ({ data: [] })),
       listMaster("product-variants", { limit: 500 }).catch(() => ({ data: [] })),
+      listMaster("product-attributes", { limit: 500 }).catch(() => ({ data: [] })),
+      listMaster("product-attribute-values", { limit: 1000 }).catch(() => ({ data: [] })),
       listMaster("time-slots", { limit: 200 }).catch(() => ({ data: [] })),
       listMaster("addresses", { limit: 500 }).catch(() => ({ data: [] })),
-    ]).then(([custRes, prodRes, varRes, slotRes, addrRes]) => {
+    ]).then(([custRes, prodRes, varRes, attrRes, attrValueRes, slotRes, addrRes]) => {
       if (!active) return;
       const toMap = (arr = []) => {
         const map = {};
@@ -306,6 +241,8 @@ export const Orders = ({ onNavigateNew }) => {
         customers: toMap(custRes?.data || custRes?.items),
         products: toMap(prodRes?.data || prodRes?.items),
         variants: toMap(varRes?.data || varRes?.items),
+        attributes: toMap(attrRes?.data || attrRes?.items),
+        attributeValues: toMap(attrValueRes?.data || attrValueRes?.items),
         timeSlots: toMap(slotRes?.data || slotRes?.items),
         addresses: toMap(addrRes?.data || addrRes?.items),
       });
@@ -355,7 +292,7 @@ export const Orders = ({ onNavigateNew }) => {
           productName,
           productCode: prod?.productCode || "",
           imageUrl: prod?.imageUrl || null,
-          variantLabel: formatVariantText(variant),
+          variantLabel: formatVariantLabel(variant, lookups.attributes, lookups.attributeValues),
           quantity: Number(item.quantity || 1),
           unitPrice: Number(item.unitPrice ?? 0),
           totalAmount: Number(item.totalAmount ?? item.unitPrice ?? 0),
@@ -386,10 +323,17 @@ export const Orders = ({ onNavigateNew }) => {
           : timeSlots[refId(slotRaw)] || null;
       const scheduledTime = formatSlotTimeLabel(resolvedSlot);
 
-      const status = row.status || "PENDING";
+      const status = String(
+        row.status ||
+          orderStatuses.find((statusDefinition) =>
+            statusDefinition.trackingSteps?.some((step) => step.flow === "ORDER" && step.sequence === 0),
+          )?.code ||
+          orderStatuses.find((statusDefinition) => statusDefinition.isInitial)?.code ||
+          "",
+      ).toUpperCase();
       const isDelayed =
         scheduledDate &&
-        !["COMPLETED", "CANCELLED"].includes(status) &&
+        !isTerminalOrderStatus(status, orderStatuses) &&
         new Date(scheduledDate).getTime() < Date.now() - 24 * 60 * 60 * 1000;
 
       return {
@@ -404,7 +348,7 @@ export const Orders = ({ onNavigateNew }) => {
         _isDelayed: Boolean(isDelayed),
       };
     });
-  }, [data, lookups]);
+  }, [data, lookups, orderStatuses]);
 
   const tabCounts = useMemo(() => {
     const counts = { ALL: normalizedOrders.length };
@@ -824,7 +768,7 @@ export const Orders = ({ onNavigateNew }) => {
           }}
         >
           {selectedStatuses.length === 0
-            ? "All Order Event Status"
+            ? "All Statuses"
             : `${selectedStatuses.length} Status Selected`}
         </Button>
 
@@ -901,7 +845,7 @@ export const Orders = ({ onNavigateNew }) => {
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.25, py: 0.75 }}>
           <Typography variant="caption" sx={{ fontWeight: 750, color: "text.secondary" }}>
-            Filter by Order Event
+            Filter by Status
           </Typography>
           {selectedStatuses.length > 0 ? (
             <Typography
@@ -979,7 +923,7 @@ export const Orders = ({ onNavigateNew }) => {
         <EmptyState message={ORDERS.EMPTY} />
       ) : null}
 
-      {/* Desktop Orders Table: Order ID | Customer Name | Order Event | Scheduled Time & Date | Product (Dropdown) | Amount | Action */}
+      {/* Desktop Orders Table: Order ID | Customer Name | Status | Scheduled Time & Date | Product (Dropdown) | Amount | Action */}
       {!isLoading && filteredOrders.length > 0 ? (
         <Fade in={!isLoading} timeout={260}>
           <Box>
@@ -1011,7 +955,7 @@ export const Orders = ({ onNavigateNew }) => {
                     >
                       <TableCell>Order ID</TableCell>
                       <TableCell>Customer</TableCell>
-                      <TableCell align="center">Order Event</TableCell>
+                      <TableCell>Status</TableCell>
                       <TableCell>Scheduled Time &amp; Date</TableCell>
                       <TableCell>Product</TableCell>
                       <TableCell align="right">Amount</TableCell>
@@ -1025,6 +969,13 @@ export const Orders = ({ onNavigateNew }) => {
                       const customerName = row._resolvedCustomer?.fullName || "Customer";
                       const customerMobile = row._resolvedCustomer?.mobile || "";
                       const itemCount = row._resolvedItems.length;
+                      const rowStatusDefinition = orderStatuses.find((status) => status.code === row._status);
+                      const isSiteVisitScheduledStatus = Boolean(
+                        row.requiresSiteVisit &&
+                        rowStatusDefinition?.trackingSteps?.some(
+                          (step) => step.flow === "SITE_VISIT" && step.sequence === 1,
+                        ),
+                      );
                       const isProductMenuOpen =
                         Boolean(productPopoverState.anchor) &&
                         productPopoverState.row?._id === row._id;
@@ -1082,9 +1033,9 @@ export const Orders = ({ onNavigateNew }) => {
                             </Box>
                           </TableCell>
 
-                          {/* 3. Order Event (Combined 4-Node Progress + Status Pill) */}
-                          <TableCell align="center" sx={{ minWidth: 215 }}>
-                            <OrderEventCell order={row} orderStatuses={orderStatuses} />
+                          {/* 3. Current status wording */}
+                          <TableCell sx={{ minWidth: 140 }}>
+                            <OrderStatusCell order={row} orderStatuses={orderStatuses} />
                           </TableCell>
 
                           {/* 4. Scheduled Time & Date */}
@@ -1111,7 +1062,7 @@ export const Orders = ({ onNavigateNew }) => {
                                       "& .MuiChip-label": { px: 0.7 },
                                     }}
                                   />
-                                ) : row.requiresSiteVisit && row._status === "SITE_VISIT_PENDING" ? (
+                                ) : isSiteVisitScheduledStatus ? (
                                   <Chip
                                     label="Site Visit"
                                     size="small"
@@ -1187,6 +1138,7 @@ export const Orders = ({ onNavigateNew }) => {
                                     component="img"
                                     src={visual.image}
                                     alt={row._productName}
+                                    onError={(event) => handleProductImageError(event, visual.fallbackImage)}
                                     sx={{ width: "100%", height: "100%", objectFit: "cover" }}
                                   />
                                 ) : (
@@ -1252,13 +1204,22 @@ export const Orders = ({ onNavigateNew }) => {
                                   <PrintOutlined fontSize="small" />
                                 </IconButton>
                               </Tooltip>
-                              <IconButton
-                                size="small"
-                                aria-label={COMMON.ACTIONS}
-                                onClick={(e) => setRowMenuState({ anchor: e.currentTarget, row })}
-                              >
-                                <MoreHoriz fontSize="small" />
-                              </IconButton>
+                              {canWrite && !isTerminalOrderStatus(row._status, orderStatuses) ? (
+                                <Tooltip title={ORDERS.CANCEL}>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={ORDERS.CANCEL}
+                                    onClick={() => setCancelRow(row)}
+                                    sx={{
+                                      color: "error.main",
+                                      transition: "transform 150ms ease, color 150ms ease",
+                                      "&:hover": { color: "error.dark", transform: "scale(1.1)" },
+                                    }}
+                                  >
+                                    <CancelOutlined fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              ) : null}
                             </Stack>
                           </TableCell>
                         </TableRow>
@@ -1306,7 +1267,7 @@ export const Orders = ({ onNavigateNew }) => {
                       {formatCurrency(row.totalAmount)}
                     </Typography>
                   </Stack>
-                  <OrderEventCell order={row} orderStatuses={orderStatuses} />
+                  <OrderStatusCell order={row} orderStatuses={orderStatuses} />
                   <Stack
                     direction="row"
                     justifyContent="space-between"
@@ -1411,6 +1372,7 @@ export const Orders = ({ onNavigateNew }) => {
                         component="img"
                         src={visual.image}
                         alt={item.productName}
+                        onError={(event) => handleProductImageError(event, visual.fallbackImage)}
                         sx={{ width: "100%", height: "100%", objectFit: "cover" }}
                       />
                     ) : (
@@ -1449,47 +1411,6 @@ export const Orders = ({ onNavigateNew }) => {
           Open Full Order Tracking
         </Button>
       </Popover>
-
-      {/* Row Action Menu */}
-      <Menu
-        anchorEl={rowMenuState.anchor}
-        open={Boolean(rowMenuState.anchor)}
-        onClose={() => setRowMenuState({ anchor: null, row: null })}
-        TransitionComponent={Fade}
-      >
-        <MenuItem
-          onClick={() => {
-            const target = rowMenuState.row;
-            setRowMenuState({ anchor: null, row: null });
-            if (target) setTrackingOrder(target);
-          }}
-        >
-          <VisibilityOutlined fontSize="small" sx={{ mr: 1 }} /> Track Order
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            const target = rowMenuState.row;
-            setRowMenuState({ anchor: null, row: null });
-            if (target) handlePrintSlip(target);
-          }}
-        >
-          <PrintOutlined fontSize="small" sx={{ mr: 1 }} /> Print / Download Slip
-        </MenuItem>
-        {canWrite &&
-        rowMenuState.row &&
-        !["CANCELLED", "COMPLETED"].includes(rowMenuState.row._status) ? (
-          <MenuItem
-            sx={{ color: "error.main" }}
-            onClick={() => {
-              const target = rowMenuState.row;
-              setRowMenuState({ anchor: null, row: null });
-              setCancelRow(target);
-            }}
-          >
-            <CancelOutlined fontSize="small" sx={{ mr: 1 }} /> {ORDERS.CANCEL}
-          </MenuItem>
-        ) : null}
-      </Menu>
 
       {/* Unified Centered Order Tracking Modal (Same design as Calendar Tracking) */}
       <OrderDetailsDrawer

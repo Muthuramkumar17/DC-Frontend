@@ -17,7 +17,7 @@ import Close from "@mui/icons-material/Close";
 import AddShoppingCartOutlined from "@mui/icons-material/AddShoppingCartOutlined";
 import ConstructionOutlined from "@mui/icons-material/ConstructionOutlined";
 import { formatCurrency } from "../../utils/format.js";
-import { getProductVisual } from "./orderTrackingConfig.js";
+import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 
 export const ProductConfigDialog = ({
   open,
@@ -108,6 +108,7 @@ export const ProductConfigDialog = ({
                     component="img"
                     src={visual.image}
                     alt={name}
+                    onError={(event) => handleProductImageError(event, visual.fallbackImage)}
                     sx={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 ) : (
@@ -165,7 +166,7 @@ export const ProductConfigDialog = ({
               >
                 <ConstructionOutlined sx={{ fontSize: 16, color: "info.main" }} />
                 <Typography variant="caption" fontWeight={600}>
-                  Site visit required · Exact pricing will be confirmed after measurement.
+                  This product requires a site visit and must be processed as a separate order.
                 </Typography>
               </Box>
             )}
@@ -224,7 +225,7 @@ export const ProductConfigDialog = ({
                 boxShadow: "0 2px 8px rgba(14, 138, 126, 0.25)",
               }}
             >
-              Add to cart{Number(quantity) > 1 ? ` · ${quantity}` : ""}
+              Add to cart{!needsSiteVisit && Number(quantity) > 1 ? ` · ${quantity}` : ""}
             </Button>
           </Stack>
         </Box>

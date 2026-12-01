@@ -210,11 +210,13 @@ export const ReviewStep = ({
   const addressLine = [address.doorNo, address.apartmentName, address.street, address.area]
     .filter(Boolean)
     .join(", ");
+  const isSiteVisitOrder = items.some((item) => item.product?.requiresSiteVisit);
 
   // Payment is "complete" once all required details are filled:
   // - UNPAID → always complete (no extra info needed)
   // - PAID → need a method AND a positive amount received
   const paymentComplete =
+    isSiteVisitOrder ||
     paymentStatus === "UNPAID" ||
     ((paymentStatus === "PAID" || paymentStatus === "PARTIAL") &&
       Boolean(paymentMethod) &&
@@ -229,7 +231,9 @@ export const ReviewStep = ({
             Review & confirm
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Confirm order details, choose payment, then schedule delivery.
+            {isSiteVisitOrder
+              ? "Confirm order details and schedule the site visit."
+              : "Confirm order details, choose payment, then schedule delivery."}
           </Typography>
         </Box>
         <Button
@@ -272,7 +276,11 @@ export const ReviewStep = ({
           ) : null}
         </InfoCard>
 
-        <InfoCard icon={LocationOnOutlined} title="Delivery address" onEdit={onEditCustomer}>
+        <InfoCard
+          icon={LocationOnOutlined}
+          title={isSiteVisitOrder ? "Site visit address" : "Delivery address"}
+          onEdit={onEditCustomer}
+        >
           <Typography fontWeight={600} sx={{ lineHeight: 1.4 }}>
             {addressLine || "—"}
           </Typography>
@@ -306,15 +314,16 @@ export const ReviewStep = ({
       </Box>
 
       {/* ── 3. Payment section ───────────────────────────────────── */}
-      <Box
-        sx={{
-          p: 2.5,
-          borderRadius: `${theme.shape.borderRadiusLg}px`,
-          border: 1,
-          borderColor: "divider",
-          bgcolor: "background.paper",
-        }}
-      >
+      {!isSiteVisitOrder ? (
+        <Box
+          sx={{
+            p: 2.5,
+            borderRadius: `${theme.shape.borderRadiusLg}px`,
+            border: 1,
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
         <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
           <PaymentsOutlined sx={{ color: "primary.main", fontSize: 20 }} />
           <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1 }}>
@@ -464,7 +473,8 @@ export const ReviewStep = ({
             </Typography>
           </Box>
         )}
-      </Box>
+        </Box>
+      ) : null}
 
       {/* ── 4. Delivery scheduling (revealed once payment is complete) ── */}
       {paymentComplete ? (
@@ -472,7 +482,7 @@ export const ReviewStep = ({
           <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
             <EventAvailableOutlined sx={{ color: "primary.main", fontSize: 20 }} />
             <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1 }}>
-              Delivery schedule
+              {isSiteVisitOrder ? "Site visit schedule" : "Delivery schedule"}
             </Typography>
           </Stack>
           {scheduleSection}
@@ -493,10 +503,12 @@ export const ReviewStep = ({
           <LockClockOutlined sx={{ fontSize: 28, flexShrink: 0 }} />
           <Box>
             <Typography variant="body2" fontWeight={600}>
-              Delivery slot selection locked
+              {isSiteVisitOrder ? "Site visit slot selection locked" : "Delivery slot selection locked"}
             </Typography>
             <Typography variant="caption">
-              Complete payment details above to unlock delivery scheduling.
+              {isSiteVisitOrder
+                ? "Complete the order details to unlock site visit scheduling."
+                : "Complete payment details above to unlock delivery scheduling."}
             </Typography>
           </Box>
         </Box>

@@ -23,9 +23,13 @@ const slug = (value) => String(value || "")
   .replace(/^-|-$/g, "")
   .toUpperCase();
 
-const variantName = (variant) =>
+const variantName = (variant, attributes = []) =>
   (variant.variantCombination || [])
-    .map((entry) => entry.valueId?.value)
+    .map((entry) => {
+      const attribute = attributes.find((item) => idOf(item) === idOf(entry.attributeId));
+      const value = attribute?.values?.find((item) => idOf(item) === idOf(entry.valueId));
+      return value?.value || entry.valueId?.value;
+    })
     .filter(Boolean)
     .join(" Â· ") || "Standard";
 
@@ -108,7 +112,7 @@ const ProductVariants = ({ productId }) => {
       setSelectedValues({});
       await load();
     } catch (requestError) {
-      setError(requestError.message || "Unable to create the variant.");
+      setError(requestError.response?.data?.message || requestError.message || "Unable to create the variant.");
     } finally {
       setBusy(false);
     }
@@ -151,6 +155,19 @@ const ProductVariants = ({ productId }) => {
     }
   };
 
+  const activateVariant = async (variant) => {
+    setBusy(true);
+    try {
+      await updateProductVariant(idOf(variant), { isActive: true });
+      notify({ severity: "success", message: "Variant activated." });
+      await load();
+    } catch (requestError) {
+      setError(requestError.message || "Unable to activate the variant.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const generateMissingVariants = async () => {
     const combinations = attributes.reduce((current, attribute) => {
       if (!(attribute.values || []).length) return [];
@@ -162,7 +179,7 @@ const ProductVariants = ({ productId }) => {
       );
     }, [[]]);
     const combinationKey = (combination) =>
-      combination.map((entry) => `${entry.attributeId}:${entry.valueId}`).sort().join("|") || "__DEFAULT__";
+      combination.map((entry) => `${entry.attributeId}-${entry.valueId}`).sort().join("|") || "__DEFAULT__";
     const existing = new Set(variants.map((variant) => combinationKey(
       (variant.variantCombination || []).map((entry) => ({
         attributeId: idOf(entry.attributeId),
@@ -197,10 +214,16 @@ const ProductVariants = ({ productId }) => {
         });
         created += 1;
       }
-      notify({ severity: "success", message: `${created} missing variant${created === 1 ? "" : "s"} generated.` });
+      notify({
+        severity: created ? "success" : "info",
+        message: created
+          ? `${created} missing variant${created === 1 ? "" : "s"} generated.`
+          : "All configured combinations already exist.",
+      });
       await load();
     } catch (requestError) {
-      setError(`${created} variant${created === 1 ? "" : "s"} generated before the operation stopped: ${requestError.message || "Unable to generate variants."}`);
+      const message = requestError.response?.data?.message || requestError.message || "Unable to generate variants.";
+      setError(`${created} variant${created === 1 ? "" : "s"} generated before the operation stopped: ${message}`);
       await load();
     } finally {
       setBusy(false);
@@ -208,7 +231,7 @@ const ProductVariants = ({ productId }) => {
   };
 
   const displayVariants = [...variants].sort((left, right) =>
-    variantName(left).localeCompare(variantName(right), undefined, { numeric: true })
+    variantName(left, attributes).localeCompare(variantName(right, attributes), undefined, { numeric: true })
   );
   const canCreate = Boolean(product) &&
     attributes.every((attribute) => selectedValues[idOf(attribute)]) &&
@@ -280,14 +303,16 @@ const ProductVariants = ({ productId }) => {
             <Typography variant="h6">Configured variants ({variants.length})</Typography>
             {!variants.length ? <EmptyState message="No variants configured for this product yet." /> : null}
             {displayVariants.map((variant, index) => {
-              const label = variantName(variant);
+              const label = variantName(variant, attributes);
               return (
                 <Paper key={idOf(variant)} sx={{ p: { xs: 2, sm: 2.5 } }}>
                   <Stack spacing={1.5}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
                       <Stack spacing={0.25}>
                         <Typography variant="caption" color="text.secondary">S.No {index + 1}</Typography>
-                        <Typography fontWeight={700}>{label}</Typography>
+                        <Typography fontWeight={700}>
+                          {label}{variant.isActive === false ? " (Inactive)" : ""}
+                        </Typography>
                       </Stack>
                       <Typography variant="caption">{formatCurrency(variant.retailPrice ?? variant.subscriptionPrice)}</Typography>
                     </Stack>
@@ -306,7 +331,9 @@ const ProductVariants = ({ productId }) => {
                       </TextField>
                       <TextField type="number" label="Duration (minutes)" value={variant.durationMinutes ?? ""} onChange={(event) => changeVariant(idOf(variant), "durationMinutes", event.target.value)} inputProps={{ min: 1 }} />
                       <Button disabled={busy || !canWrite(PERMISSION_MODULE.PRODUCT_VARIANTS)} onClick={() => handlePriceSave(variant)}>Save</Button>
-                      {canDelete(PERMISSION_MODULE.PRODUCT_VARIANTS) ? (
+                      {variant.isActive === false ? (
+                        <Button disabled={busy || !canWrite(PERMISSION_MODULE.PRODUCT_VARIANTS)} onClick={() => activateVariant(variant)}>Activate</Button>
+                      ) : canDelete(PERMISSION_MODULE.PRODUCT_VARIANTS) ? (
                         <Button color="error" disabled={busy} onClick={() => deactivateVariant(variant)}>Deactivate</Button>
                       ) : null}
                     </Stack>

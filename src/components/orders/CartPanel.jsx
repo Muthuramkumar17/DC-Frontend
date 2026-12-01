@@ -12,7 +12,7 @@ import { useTheme } from "@mui/material/styles";
 import ShoppingBagOutlined from "@mui/icons-material/ShoppingBagOutlined";
 import DeleteOutline from "@mui/icons-material/DeleteOutline";
 import { formatCurrency } from "../../utils/format.js";
-import { getProductVisual } from "./orderTrackingConfig.js";
+import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 import QuantityStepper from "./QuantityStepper.jsx";
 
 export const CartThumb = ({ name, imageUrl, size = 56 }) => {
@@ -34,7 +34,13 @@ export const CartThumb = ({ name, imageUrl, size = 56 }) => {
       }}
     >
       {visual.image ? (
-        <Box component="img" src={visual.image} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        <Box
+          component="img"
+          src={visual.image}
+          alt=""
+          onError={(event) => handleProductImageError(event, visual.fallbackImage)}
+          sx={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
       ) : (
         <Icon />
       )}
@@ -177,7 +183,7 @@ export const CartPanel = ({
                       },
                     }}
                   >
-                    {readOnly || !onQtyChange ? (
+                    {item.product?.requiresSiteVisit ? null : readOnly || !onQtyChange ? (
                       <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                         Qty {item.quantity}
                       </Typography>
@@ -215,38 +221,39 @@ export const CartPanel = ({
             borderColor: (t) => t.palette.tint.primaryStrong,
           }}
         >
-          <Stack spacing={0.75}>
-            <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">
-                Subtotal
-              </Typography>
-              <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                {formatCurrency(totals.subtotal)}
-              </Typography>
+          {hasPending ? (
+            <Typography variant="body2" color="text.secondary">
+              Pricing will be confirmed after the site visit.
+            </Typography>
+          ) : (
+            <Stack spacing={0.75}>
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" color="text.secondary">
+                  Subtotal
+                </Typography>
+                <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatCurrency(totals.subtotal)}
+                </Typography>
+              </Stack>
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" color="text.secondary">
+                  GST
+                </Typography>
+                <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatCurrency(totals.taxAmount)}
+                </Typography>
+              </Stack>
+              <Divider sx={{ my: 0.5 }} />
+              <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                <Typography fontWeight={700} color="text.primary">
+                  Total
+                </Typography>
+                <Typography variant="h3" color="primary.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatCurrency(totals.totalAmount)}
+                </Typography>
+              </Stack>
             </Stack>
-            <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">
-                GST
-              </Typography>
-              <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                {formatCurrency(totals.taxAmount)}
-              </Typography>
-            </Stack>
-            <Divider sx={{ my: 0.5 }} />
-            <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-              <Typography fontWeight={700} color="text.primary">
-                Total
-              </Typography>
-              <Typography variant="h3" color="primary.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
-                {formatCurrency(totals.totalAmount)}
-              </Typography>
-            </Stack>
-            {hasPending ? (
-              <Typography variant="caption" color="text.secondary">
-                Site-visit product pricing will be confirmed after measurement.
-              </Typography>
-            ) : null}
-          </Stack>
+          )}
         </Box>
       ) : null}
     </Stack>

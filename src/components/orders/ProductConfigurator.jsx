@@ -13,6 +13,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
   const [attributes, setAttributes] = useState([]);
   const [variants, setVariants] = useState([]);
   const [selectedValues, setSelectedValues] = useState({});
+  const [optionsLoadedForProduct, setOptionsLoadedForProduct] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -23,8 +24,10 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
     setSelectedValues({});
     setAttributes([]);
     setVariants([]);
+    setOptionsLoadedForProduct("");
     onChange({ productId, variantId: "" });
     if (!productId) return undefined;
+    onValidityChange(false);
     setLoading(true);
     setLoadError("");
     Promise.all([getProductAttributes(productId), listProductVariants(productId)])
@@ -34,6 +37,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
         const nextVariants = variantResult.data || [];
         setAttributes(nextAttributes);
         setVariants(nextVariants);
+        setOptionsLoadedForProduct(productId);
         if (!nextAttributes.length) {
           const standard = nextVariants.find((item) => !item.variantCombination?.length);
           if (standard) {
@@ -79,11 +83,13 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
     return optionLabels.join(" · ") || selectedVariant.variantName || "Standard variant";
   }, [attributes, selectedVariant]);
 
-  const configurationReady = product?.requiresSiteVisit
-    ? (!attributes.length || Boolean(selectedVariant))
-    : variants.length
-    ? Boolean(selectedVariant)
-    : attributes.length === 0;
+  const optionsLoaded = optionsLoadedForProduct === productId;
+  const hasNoOptions = optionsLoaded && !attributes.length && !variants.length;
+  const configurationReady =
+    optionsLoaded && !loading && !loadError && (hasNoOptions || Boolean(selectedVariant));
+  const noOptionMessage = product?.requiresSiteVisit
+    ? "No components are configured. Add this product now; pricing will be confirmed after the site visit."
+    : "This product has no active option or price configured yet.";
 
   useEffect(() => {
     if (selectedVariant && idOf(selectedVariant) !== variantId) {
@@ -167,7 +173,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
             </Box>
           </Box>
         ))}
-        {bookingType === "RETAIL" && productId && onQuantityChange ? (
+        {bookingType === "RETAIL" && productId && !product?.requiresSiteVisit && onQuantityChange ? (
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Typography variant="overline" color="text.secondary">Quantity</Typography>
             <QuantityStepper value={quantity} onChange={onQuantityChange} size={40} />
@@ -175,7 +181,9 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
         ) : null}
         {loading ? <Alert severity="info">Loading product options…</Alert> : null}
         {loadError ? <Alert severity="error">{loadError}</Alert> : null}
-        {!loading && product && !attributes.length && !variants.length ? <Alert severity="warning">This {bookingType === "RETAIL" ? "product" : "service"} does not have an active option configured yet.</Alert> : null}
+        {!loading && !loadError && product && hasNoOptions ? (
+          <Alert severity={product.requiresSiteVisit ? "info" : "warning"}>{noOptionMessage}</Alert>
+        ) : null}
         {product && attributes.length && Object.keys(selectedValues).length === attributes.length && !selectedVariant ? <Alert severity="warning">The selected combination is not available.</Alert> : null}
       </Stack>
     );
@@ -189,7 +197,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
           {(attribute.values || []).map((value) => <MenuItem key={idOf(value)} value={idOf(value)}>{value.value}</MenuItem>)}
         </TextField>
       ))}
-      {bookingType === "RETAIL" && productId && onQuantityChange ? (
+      {bookingType === "RETAIL" && productId && !product?.requiresSiteVisit && onQuantityChange ? (
         <TextField variant="standard" select fullWidth label="Quantity" value={quantity ?? ""} onChange={(event) => onQuantityChange(event.target.value)} sx={standardFieldSx}>
           <MenuItem value="">Select quantity</MenuItem>
           {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
@@ -197,7 +205,11 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
       ) : null}
       {loading ? <Alert severity="info" sx={{ gridColumn: "1 / -1" }}>Loading product options…</Alert> : null}
       {loadError ? <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>{loadError}</Alert> : null}
-      {!loading && product && !attributes.length && !variants.length ? <Alert severity="warning" sx={{ gridColumn: "1 / -1" }}>This {bookingType === "RETAIL" ? "product" : "service"} does not have an active option configured yet.</Alert> : null}
+      {!loading && !loadError && product && hasNoOptions ? (
+        <Alert severity={product.requiresSiteVisit ? "info" : "warning"} sx={{ gridColumn: "1 / -1" }}>
+          {noOptionMessage}
+        </Alert>
+      ) : null}
       {product && attributes.length && Object.keys(selectedValues).length === attributes.length && !selectedVariant ? <Alert severity="warning" sx={{ gridColumn: "1 / -1" }}>The selected combination is not available.</Alert> : null}
     </Box>
   );

@@ -215,11 +215,14 @@ const TimeCard = ({ slot, selected, onClick }) => {
 /* ───────── main component ───────── */
 export const SchedulePicker = ({
   type,
+  title,
   itemNames,
   schedule,
   slots,
   loading,
   error,
+  actionSection,
+  technicianSection,
   onDateChange,
   onSlotChange,
 }) => {
@@ -281,7 +284,7 @@ export const SchedulePicker = ({
           </Box>
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontSize: "13px", fontWeight: 700, lineHeight: 1.2 }}>
-              {typeLabel} schedule
+              {title || `${typeLabel} schedule`}
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
               For {itemNames.join(", ")}
@@ -397,7 +400,7 @@ export const SchedulePicker = ({
                 No slots available on this date
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                Slots have either passed for today or cannot fit the 120-minute order duration. Please choose another date.
+                Slots may have passed, be fully booked, or not fit the 120-minute order duration. Please choose another date.
               </Typography>
             </Box>
           </Box>
@@ -420,6 +423,18 @@ export const SchedulePicker = ({
           </Box>
         )}
       </Box>
+
+      {actionSection ? (
+        <Box sx={{ borderTop: "1px solid", borderColor: "divider" }}>
+          <Box sx={{ px: 2, py: 1.5 }}>{actionSection}</Box>
+        </Box>
+      ) : null}
+
+      {technicianSection ? (
+        <Box sx={{ borderTop: "1px solid", borderColor: "divider" }}>
+          <Box sx={{ px: 2, py: 1.5 }}>{technicianSection}</Box>
+        </Box>
+      ) : null}
     </Box>
   );
 };

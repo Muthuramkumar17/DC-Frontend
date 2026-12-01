@@ -85,7 +85,7 @@ export const Invoices = () => {
       let invoice = null;
       try {
         const invoiceRes = await getOrderInvoice(order._id);
-        invoice = invoiceRes?.data || null;
+        invoice = invoiceRes?.data?.invoice || null;
       } catch (error) {
         notify(error?.message || "Saved invoice unavailable; showing order details.", "warning");
       }

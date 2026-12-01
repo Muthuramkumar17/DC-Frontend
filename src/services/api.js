@@ -1,7 +1,10 @@
 import axios from "axios";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
-const client = axios.create({ baseURL: API_BASE_URL, timeout: 10000 });
+const DEFAULT_API_BASE_URL = "https://dc-backend-c3e5.onrender.com/api";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL;
+const client = axios.create({ baseURL: API_BASE_URL, timeout: 90000 });
+const MAX_GET_RETRIES = 2;
+const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
 let unauthorizedHandler = null;
 let notifyHandler = null;
 
@@ -17,7 +20,21 @@ client.interceptors.request.use((config) => {
 });
 client.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const config = error.config;
+    const retryCount = config?._readRetryCount || 0;
+    const isGetRequest = config?.method?.toLowerCase() === "get";
+    const isTimeout = ["ECONNABORTED", "ETIMEDOUT"].includes(error.code);
+    const isTransientFailure =
+      !isTimeout &&
+      (!error.response || RETRYABLE_STATUS_CODES.has(error.response.status));
+
+    if (isGetRequest && isTransientFailure && retryCount < MAX_GET_RETRIES) {
+      config._readRetryCount = retryCount + 1;
+      await new Promise((resolve) => setTimeout(resolve, config._readRetryCount * 1000));
+      return client.request(config);
+    }
+
     if (error.response?.status === 401) unauthorizedHandler?.();
     if (notifyHandler && error.response?.status >= 400) notifyHandler(error.response?.data?.message || "Request failed.", "error");
     return Promise.reject(error);
@@ -133,6 +150,10 @@ export const getOrder = (id) => get(`/orders/${id}`);
 export const createOrder = (payload) => post("/orders", payload);
 export const createOrderCheckout = (payload) => post("/orders/checkout", payload);
 export const updateOrder = (id, payload) => put(`/orders/${id}`, payload);
+export const updateOrderFulfillmentGroup = (orderId, groupKey, payload, groupType) =>
+  put(`/orders/${orderId}/fulfillment-groups/${encodeURIComponent(groupKey)}`, { ...payload, groupType });
+export const updateOrderSiteVisitQuote = (orderId, payload) =>
+  put(`/orders/${orderId}/site-visit-quote`, payload);
 export const cancelOrder = (id, payload = {}) => updateOrder(id, { ...payload, status: "CANCELLED" });
 export const confirmOrder = (id, payload = {}) => updateOrder(id, { ...payload, status: "CONFIRMED" });
 export const patchOrderStatus = (id, payload) => updateOrder(id, payload);
@@ -180,10 +201,72 @@ export const getQuote = async (payload) => {
   };
 };
 export const getOrderInvoice = async (id) => {
-  return get(`/finance/orders/${id}/invoice`);
+  const [invoiceResponse, paymentResponse] = await Promise.all([
+    get("/invoices", { params: { orderId: id } }),
+    get("/payments", { params: { orderId: id } }),
+  ]);
+  const invoices = invoiceResponse?.data || invoiceResponse?.items || [];
+  const invoice = invoices.find(
+    (item) => String(item.orderId?._id || item.orderId) === String(id)
+  ) || null;
+  return {
+    data: {
+      invoice,
+      payments: paymentResponse?.data || paymentResponse?.items || [],
+    },
+  };
 };
-export const generateOrderInvoice = (id) => post(`/finance/orders/${id}/invoice`, {});
-export const recordOrderPayment = (invoiceId, payload) => post(`/finance/invoices/${invoiceId}/payments`, payload);
+export const generateOrderInvoice = async (id, order = null) => {
+  const existing = await getOrderInvoice(id);
+  if (existing.data.invoice) return existing;
+
+  const orderResponse = order ? { data: order } : await getOrder(id);
+  const orderData = orderResponse?.data || orderResponse;
+  if (!orderData) throw new Error("Unable to load the order for invoice generation.");
+  const invoiceItems = (orderData?.items || []).map((item, index) => {
+    const quantity = Number(item.quantity || 1);
+    const unitPrice = Number(item.unitPrice || 0);
+    const taxAmount = Number(item.taxAmount || 0);
+    const lineTotal = Number(item.totalAmount ?? unitPrice * quantity + taxAmount);
+    const product = item.productId || item.product;
+    const variant = item.variantId || item.variant;
+    return {
+      description: product?.productName || product?.name || item.productName || `Order item ${index + 1}`,
+      variantDescription: variant?.variantName || variant?.name || null,
+      quantity,
+      unitPrice,
+      discount: 0,
+      taxableAmount: Math.max(0, lineTotal - taxAmount),
+      taxAmount,
+      lineTotal,
+    };
+  });
+  const customerId = orderData?.customerId?._id || orderData?.customerId || orderData?.customer?._id || orderData?.customer;
+  if (!customerId) throw new Error("Cannot generate an invoice without an order customer.");
+
+  const subtotal = Number(orderData.subtotal ?? invoiceItems.reduce((sum, item) => sum + item.taxableAmount, 0));
+  const taxAmount = Number(orderData.taxAmount ?? invoiceItems.reduce((sum, item) => sum + item.taxAmount, 0));
+  const totalAmount = Number(orderData.totalAmount ?? subtotal + taxAmount);
+  const amountPaid = Number(orderData.paidAmount ?? orderData.amountReceived ?? 0);
+  const response = await post("/invoices", {
+    invoiceType: "ORDER",
+    orderId: id,
+    customerId,
+    invoiceItems,
+    subtotal,
+    discount: 0,
+    taxableAmount: subtotal,
+    taxAmount,
+    totalAmount,
+    amountPaid,
+    balanceDue: Math.max(0, totalAmount - amountPaid),
+    status: orderData.paymentStatus || (amountPaid >= totalAmount ? "PAID" : "UNPAID"),
+    issuedAt: new Date().toISOString(),
+    notes: orderData.notes || null,
+  });
+  return { data: { invoice: response?.data || response, payments: existing.data.payments } };
+};
+export const recordOrderPayment = (orderId, payload) => post("/payments", { orderId, ...payload });
 export const saveOrderDraft = createOrder;
 
 export const listSubscriptions = (params) => get("/subscriptions", { params });
@@ -207,7 +290,7 @@ export const listProductPricing = (params) => get("/product-pricings", { params 
 export const listServicePricing = (params) => get("/service-pricings", { params });
 export const listSubscriptionVariantPricing = (params) => get("/subscription-pricings", { params });
 
-export const listPaymentMethods = (params) => get("/finance/methods", { params });
+export const listPaymentMethods = (params) => get("/payment-methods", { params });
 const hasProductImageFile = (payload) =>
   typeof File !== "undefined" && payload.imageFile instanceof File;
 const toProductFormData = (payload) => {
@@ -254,7 +337,11 @@ export const listProductVariants = async (productId) => {
   return listMaster("product-variants");
 };
 export const getProductTree = async (id) => {
-  const [productResponse, attributesResponse, variantsResponse] = await Promise.all([get(`/products/${id}`), getProductAttributes(id), listProductVariants(id)]);
+  const [productResponse, attributesResponse, variantsResponse] = await Promise.all([
+    get(`/products/${id}`),
+    getProductAttributes(id),
+    listMaster("product-variants", { productId: id }),
+  ]);
   const pricingResponse = await listProductPricing({ limit: 1000 });
   const prices = pricingResponse.data || [];
   const variants = (variantsResponse.data || []).map((variant) => {

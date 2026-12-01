@@ -38,7 +38,6 @@ import CheckCircle from "@mui/icons-material/CheckCircle";
 import RestartAlt from "@mui/icons-material/RestartAlt";
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import VerifiedOutlined from "@mui/icons-material/VerifiedOutlined";
-import EngineeringOutlined from "@mui/icons-material/EngineeringOutlined";
 
 import { FEATURE_FLAGS } from "../../constants/Content.js";
 import { ROUTES } from "../../constants/routes.js";
@@ -333,7 +332,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   const [techniciansLoading, setTechniciansLoading] = useState(false);
   const [technicianLoadError, setTechnicianLoadError] = useState("");
   const [technicianSkillsError, setTechnicianSkillsError] = useState("");
-  const [selectedTechnicianId, setSelectedTechnicianId] = useState("");
+  const [selectedTechniciansByType, setSelectedTechniciansByType] = useState({});
 
   // Step 3: Payment State
   const [paymentMethod, setPaymentMethod] = useState("CASH");
@@ -346,6 +345,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   const [successDialogOpen, setSuccessDialogOpen] = useState(false);
   const [createdOrderData, setCreatedOrderData] = useState(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const createdOrders = createdOrderData?.orders ||
+    (createdOrderData?._id ? [createdOrderData] : []);
 
   useEffect(() => {
     const warnBeforeUnload = (event) => {
@@ -369,35 +370,59 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     () => [...new Set(cartItems.map((item) => item.scheduleGroupKey))],
     [cartItems],
   );
-  const requiredSkillIds = useMemo(
-    () =>
+  const requiredSkillIdsByType = useMemo(
+    () => Object.fromEntries(scheduleGroupTypes.map((key) => [
+      key,
       [...new Set(
-        cartItems.flatMap((item) =>
-          Array.isArray(item.variant?.skillIds) ? item.variant.skillIds.map(idOf) : [],
-        ).filter(Boolean),
+        [
+          ...cartItems
+            .filter((item) => item.scheduleGroupKey === key)
+            .flatMap((item) => Array.isArray(item.variant?.skillIds) ? item.variant.skillIds.map(idOf) : []),
+        ].filter(Boolean),
       )],
-    [cartItems],
+    ])),
+    [cartItems, scheduleGroupTypes],
   );
   const skillsById = useMemo(
     () => new Map(skills.map((skill) => [idOf(skill), skill.skillName]).filter(([skillId]) => skillId)),
     [skills],
   );
-  const requiredSkillLabels = requiredSkillIds.map((skillId) => skillsById.get(skillId)).filter(Boolean);
-  const eligibleTechnicians = useMemo(
-    () =>
-      technicians.filter((technician) => {
-        if (technician.isActive === false || technician.isAvailable === false) return false;
-        const technicianSkillIds = new Set((technician.skillIds || []).map(idOf));
-        return requiredSkillIds.every((skillId) => technicianSkillIds.has(skillId));
-      }),
-    [technicians, requiredSkillIds],
+  const eligibleTechniciansByType = useMemo(
+    () => Object.fromEntries(scheduleGroupTypes.map((key) => {
+      const requiredSkillIds = requiredSkillIdsByType[key] || [];
+      return [
+        key,
+        technicians.filter((technician) => {
+          if (technician.isActive === false || technician.isAvailable === false) return false;
+          const technicianSkillIds = new Set((technician.skillIds || []).map(idOf));
+          return requiredSkillIds.length
+            ? requiredSkillIds.every((skillId) => technicianSkillIds.has(skillId))
+            : technicianSkillIds.size > 0;
+        }),
+      ];
+    })),
+    [technicians, requiredSkillIdsByType, scheduleGroupTypes],
   );
 
   useEffect(() => {
-    if (selectedTechnicianId && !eligibleTechnicians.some((technician) => idOf(technician) === selectedTechnicianId)) {
-      setSelectedTechnicianId("");
-    }
-  }, [eligibleTechnicians, selectedTechnicianId]);
+    setSelectedTechniciansByType((current) => {
+      let changed = false;
+      const next = {};
+      Object.entries(current).forEach(([key, technicianId]) => {
+        if (!scheduleGroupTypes.includes(key)) {
+          changed = true;
+          return;
+        }
+        const eligibleTechnicians = eligibleTechniciansByType[key] || [];
+        if (technicianId && !eligibleTechnicians.some((technician) => idOf(technician) === technicianId)) {
+          changed = true;
+          return;
+        }
+        next[key] = technicianId;
+      });
+      return changed ? next : current;
+    });
+  }, [eligibleTechniciansByType, scheduleGroupTypes]);
   const scheduleRequestKey = useMemo(
     () =>
       scheduleGroupTypes
@@ -504,6 +529,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
 
   // Select existing customer
   const selectExistingCustomer = async (cust) => {
+    setStep1Errors({});
     setCustomerDetails({
       fullName: cust.fullName || "",
       mobile: cust.mobile || "",
@@ -519,6 +545,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       setCustomerSavedAddresses(addrList);
       if (addrList.length > 0) {
         const defaultAddr = addrList.find((a) => a.isDefault) || addrList[0];
+        setStep1Errors({});
         setAddressDetails({
           doorNo: defaultAddr.doorNo || "",
           apartmentName: defaultAddr.apartmentName || "",
@@ -541,6 +568,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   };
 
   const handleClearCustomer = () => {
+    setStep1Errors({});
     setCustomerDetails({
       fullName: "",
       mobile: "",
@@ -732,18 +760,33 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   }, [needsSiteVisit, productId, selectedVariant, quantity]);
 
   const handleAddToCart = () => {
-    if (!selectedProduct || !variantId || !productConfigured) return;
+    const optionlessSiteVisit = needsSiteVisit && !variantId && !selectedVariant && productConfigured;
+    if (!selectedProduct || (!variantId && !optionlessSiteVisit) || !productConfigured) return false;
+    if (needsSiteVisit && cartItems.some((item) => !item.product?.requiresSiteVisit)) {
+      notify({
+        severity: "error",
+        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
+      });
+      return false;
+    }
+    if (!needsSiteVisit && cartItems.some((item) => item.product?.requiresSiteVisit)) {
+      notify({
+        severity: "error",
+        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
+      });
+      return false;
+    }
     const scheduleGroupKey = needsSiteVisit ? "SITE_VISIT" : "DELIVERY";
     const unitPrice = Number(quote?.unitPrice ?? selectedVariant?.unitPrice ?? 0);
     const taxRate = Number(selectedVariant?.taxRate ?? (Number(quote?.cgstRate || 0) + Number(quote?.sgstRate || 0)));
     const line = {
-      id: `${productId}:${variantId}:${scheduleGroupKey}`,
+      id: `${productId}:${variantId || "no-options"}:${scheduleGroupKey}`,
       productId,
       product: selectedProduct,
-      variantId,
+      variantId: variantId || null,
       variant: selectedVariant,
       scheduleGroupKey,
-      quantity: Number(quantity) || 1,
+      quantity: needsSiteVisit ? 1 : Number(quantity) || 1,
       unitPrice,
       taxRate,
       taxAmount: Number(quote?.taxAmount || 0),
@@ -752,9 +795,12 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     };
 
     setCartItems((current) => {
+      if (needsSiteVisit) return [line];
       const existing = current.find((item) => item.id === line.id);
       if (!existing) return [...current, line];
-      const nextQuantity = Math.min(10, existing.quantity + line.quantity);
+      const nextQuantity = line.product?.requiresSiteVisit
+        ? 1
+        : Math.min(10, existing.quantity + line.quantity);
       const subtotal = existing.unitPrice * nextQuantity;
       const taxAmount = Math.round(subtotal * existing.taxRate) / 100;
       return current.map((item) =>
@@ -774,10 +820,23 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     setSelectedVariant(null);
     setProductConfigured(true);
     setQuantity(1);
+    if (needsSiteVisit) {
+      setPaymentStatus("UNPAID");
+      setPaymentMethod("CASH");
+      setAmountReceived("");
+      setTransactionRef("");
+      setActiveStep(2);
+    }
+    return true;
   };
+
+  const hasSiteVisitCartItem = cartItems.some((item) => item.product?.requiresSiteVisit);
+  const hasRegularCartItem = cartItems.some((item) => !item.product?.requiresSiteVisit);
+  const hasStandaloneSiteVisitConflict = hasSiteVisitCartItem && cartItems.length > 1;
 
   const canPlaceOrder =
     cartItems.length > 0 &&
+    !hasStandaloneSiteVisitConflict &&
     scheduleGroupTypes.every((key) =>
       scheduleDetails[key]?.date &&
       scheduleDetails[key]?.timeSlotId &&
@@ -788,12 +847,23 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       !scheduleLoadingByType[key] &&
       !scheduleErrorsByType[key]
     ) &&
-    (!selectedTechnicianId || eligibleTechnicians.some((technician) => idOf(technician) === selectedTechnicianId)) &&
+    scheduleGroupTypes.every((key) => {
+      const technicianId = selectedTechniciansByType[key];
+      return !technicianId ||
+        (eligibleTechniciansByType[key] || []).some((technician) => idOf(technician) === technicianId);
+    }) &&
     // PAID orders: also need method + positive amount
     (paymentStatus === "UNPAID" || (Boolean(paymentMethod) && Number(amountReceived) > 0));
 
   // Step 3: Final Order Creation
   const handleFinalOrderSubmit = async () => {
+    if (hasStandaloneSiteVisitConflict) {
+      notify({
+        severity: "error",
+        message: "This product requires a site visit and must be processed as a separate order.",
+      });
+      return;
+    }
     if (!canPlaceOrder) return;
     setIsSubmitting(true);
     try {
@@ -821,11 +891,10 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             },
         items: cartItems.map((item) => ({
           productId: item.productId,
-          variantId: item.variantId,
+          ...(item.variantId ? { variantId: item.variantId } : {}),
           quantity: item.quantity,
           scheduleGroupKey: item.scheduleGroupKey,
         })),
-        technicianId: selectedTechnicianId || undefined,
         scheduleGroups: scheduleGroupTypes.map((key) => ({
           key,
           type: key,
@@ -833,21 +902,25 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
           timeSlotId: scheduleDetails[key].timeSlotId,
           startTime: scheduleDetails[key].startTime,
           endTime: scheduleDetails[key].endTime,
+          technicianId: selectedTechniciansByType[key] || undefined,
         })),
-        paymentMethod,
-        paymentStatus,
-        amountReceived: paymentStatus === "PAID" ? Number(amountReceived) || 0 : 0,
-        transactionRef: paymentStatus === "PAID" && transactionRef.trim() ? transactionRef.trim() : undefined,
+        paymentMethod: hasSiteVisitCartItem ? undefined : paymentMethod,
+        paymentStatus: hasSiteVisitCartItem ? "UNPAID" : paymentStatus,
+        amountReceived: !hasSiteVisitCartItem && paymentStatus === "PAID" ? Number(amountReceived) || 0 : 0,
+        transactionRef:
+          !hasSiteVisitCartItem && paymentStatus === "PAID" && transactionRef.trim()
+            ? transactionRef.trim()
+            : undefined,
       };
 
       const result = await createOrderCheckout(orderPayload);
       setCreatedOrderData(result.data || result);
       setSuccessDialogOpen(true);
-      notify({ severity: "success", message: "Order placed successfully!" });
+      notify({ severity: "success", message: "Separate orders placed successfully!" });
     } catch (err) {
       notify({
         severity: "error",
-        message: err.message || "Failed to create order.",
+        message: err.response?.data?.message || err.message || "Failed to create order.",
       });
     } finally {
       setIsSubmitting(false);
@@ -880,10 +953,25 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
 
   // ---- Popup product configurator handlers -------------------------------
   const handleSelectProduct = (product) => {
+    if (product.requiresSiteVisit && hasRegularCartItem) {
+      notify({
+        severity: "error",
+        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
+      });
+      return;
+    }
+    if (hasSiteVisitCartItem && !product.requiresSiteVisit) {
+      notify({
+        severity: "error",
+        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
+      });
+      return;
+    }
     setBookingType(isServiceProduct(product) ? "SERVICE" : "PRODUCT");
     setProductId(idOf(product));
     setVariantId("");
     setSelectedVariant(null);
+    setProductConfigured(false);
     setQuantity(1);
   };
 
@@ -896,7 +984,10 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   };
 
   const canAddToCart = Boolean(
-    selectedProduct && variantId && productConfigured && (needsSiteVisit || quote),
+    selectedProduct &&
+      productConfigured &&
+      (variantId || (needsSiteVisit && !selectedVariant)) &&
+      (needsSiteVisit || quote),
   );
 
   const handleCartQuantity = (lineId, nextQuantity) => {
@@ -930,7 +1021,13 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   return (
     <>
       <BookingShell
-        steps={ORDER_STEPS}
+        steps={
+          hasSiteVisitCartItem
+            ? ORDER_STEPS.map((step, index) =>
+                index === 2 ? { ...step, label: "Site visit schedule" } : step,
+              )
+            : ORDER_STEPS
+        }
         activeStep={activeStep}
         onStepClick={setActiveStep}
         onClose={requestClose}
@@ -957,8 +1054,15 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             canAdd={canAddToCart}
             onClose={handleCloseConfig}
             onAdd={() => {
-              handleAddToCart();
-              notify({ severity: "success", message: "Added to cart" });
+              const replacingOtherProducts =
+                needsSiteVisit && cartItems.some((item) => !item.product?.requiresSiteVisit);
+              if (!handleAddToCart()) return;
+              notify({
+                severity: replacingOtherProducts ? "info" : "success",
+                message: replacingOtherProducts
+                  ? "Other products were removed because this product must be processed as a separate order."
+                  : "Added to cart",
+              });
             }}
           >
             <ProductConfigurator
@@ -1243,7 +1347,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                               key={addr._id}
                               component="button"
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 setAddressDetails({
                                   doorNo: addr.doorNo || "",
                                   apartmentName: addr.apartmentName || "",
@@ -1254,8 +1358,9 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                                   pincode: addr.pincode || "",
                                   label: addr.label || "",
                                   addressId: addr._id,
-                                })
-                              }
+                                });
+                                setStep1Errors({});
+                              }}
                               sx={{
                                 display: "flex",
                                 alignItems: "flex-start",
@@ -1474,12 +1579,26 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
         {/* STEP 2: Shop-style products & inline cart options */}
         {activeStep === 1 && (
           <Stack spacing={3}>
-            <ProductCatalog
-              products={selectableProducts}
-              cartQtyByProduct={cartQtyByProduct}
-              onSelect={handleSelectProduct}
-              loading={isLoadingProducts}
-            />
+            {hasSiteVisitCartItem || needsSiteVisit ? (
+              <Alert severity="info">
+                This product requires a site visit and must be processed as a separate order.
+              </Alert>
+            ) : (
+              <Stack spacing={2}>
+                {hasRegularCartItem ? (
+                  <Alert severity="info">
+                    This product requires a site visit and must be processed as a separate order.
+                  </Alert>
+                ) : null}
+                <ProductCatalog
+                  products={selectableProducts}
+                  cartQtyByProduct={cartQtyByProduct}
+                  onSelect={handleSelectProduct}
+                  loading={isLoadingProducts}
+                  siteVisitProductsDisabled={hasRegularCartItem}
+                />
+              </Stack>
+            )}
             <Box sx={{ display: { xs: "block", md: "none" }, p: 2, borderRadius: (t) => `${t.shape.borderRadiusLg}px`, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
               {cartPanel}
             </Box>
@@ -1494,127 +1613,118 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             items={cartItems}
             scheduleSection={
               <Stack spacing={2}>
-                {scheduleGroupTypes.map((key) => (
-                  <SchedulePicker
-                    key={key}
-                    type={key}
-                    itemNames={cartItems
-                      .filter((item) => item.scheduleGroupKey === key)
-                      .map((item) => item.product.productName || item.product.name)}
-                    schedule={scheduleDetails[key]}
-                    slots={availableSlotsByType[key] || []}
-                    loading={Boolean(scheduleLoadingByType[key])}
-                    error={scheduleErrorsByType[key]}
-                    onDateChange={(date) =>
-                      setScheduleDetails((current) => ({
-                        ...current,
-                        [key]: { ...current[key], date, timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
-                      }))
-                    }
-                    onSlotChange={(slot) =>
-                      setScheduleDetails((current) => ({
-                        ...current,
-                        [key]: {
-                          ...current[key],
-                          timeSlotId: slot.timeSlotId || slot._id,
-                          slotKey: slot.slotKey,
-                          startTime: slot.startTime,
-                          endTime: slot.endTime,
-                        },
-                      }))
-                    }
-                  />
-                ))}
-                <Box
-                  sx={{
-                    p: { xs: 1.75, sm: 2 },
-                    borderRadius: (theme) => `${theme.shape.borderRadiusLg}px`,
-                    border: 1,
-                    borderColor: "divider",
-                    bgcolor: "background.paper",
-                  }}
-                >
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <EngineeringOutlined sx={{ color: "primary.main", fontSize: 20 }} />
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                        Technician allocation
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {requiredSkillIds.length
-                          ? `Required skills: ${requiredSkillLabels.join(", ") || `${requiredSkillIds.length} skill${requiredSkillIds.length === 1 ? "" : "s"}`}`
-                          : "No product skills are configured; any available technician can be selected."}
-                      </Typography>
-                    </Box>
-                  </Stack>
+                {scheduleGroupTypes.map((key) => {
+                  const requiredSkillIds = requiredSkillIdsByType[key] || [];
+                  const requiredSkillLabels = requiredSkillIds.map((skillId) => skillsById.get(skillId)).filter(Boolean);
+                  const eligibleTechnicians = eligibleTechniciansByType[key] || [];
+                  const selectedTechnicianId = selectedTechniciansByType[key] || "";
+                  const typeLabel = key === "SITE_VISIT" ? "Site visit" : "Delivery";
 
-                  <LineTextField
-                    label="Technician (optional)"
-                    value={selectedTechnicianId || "__none__"}
-                    select
-                    renderValue={(value) =>
-                      value === "__none__"
-                        ? "Leave unassigned"
-                        : eligibleTechnicians.find((technician) => idOf(technician) === value)?.name || ""
-                    }
-                    disabled={techniciansLoading || Boolean(technicianLoadError)}
-                    onChange={(event) =>
-                      setSelectedTechnicianId(event.target.value === "__none__" ? "" : event.target.value)
-                    }
-                    sx={{ mt: 1 }}
-                  >
-                    <MenuItem value="__none__">Leave unassigned</MenuItem>
-                    {eligibleTechnicians.map((technician) => {
-                      const listedSkills = (technician.skillIds || [])
-                        .map(idOf)
-                        .map((skillId) => skillsById.get(skillId))
-                        .filter(Boolean);
-                      const skillSummary = requiredSkillIds.length
-                        ? requiredSkillLabels.join(", ") || `${requiredSkillIds.length} required skills`
-                        : listedSkills.join(", ") || "No skills listed";
-                      return (
-                        <MenuItem key={idOf(technician)} value={idOf(technician)}>
-                          <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ width: "100%" }}>
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body2" noWrap>{technician.name}</Typography>
-                              <Typography variant="caption" color="text.secondary" noWrap>{skillSummary}</Typography>
-                            </Box>
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              color={requiredSkillIds.length ? "success" : "default"}
-                              label={requiredSkillIds.length ? "Qualified" : "Available"}
-                            />
-                          </Stack>
-                        </MenuItem>
-                      );
-                    })}
-                    {!eligibleTechnicians.length && !techniciansLoading && !technicianLoadError ? (
-                      <MenuItem value="__unavailable__" disabled>No eligible technicians available</MenuItem>
-                    ) : null}
-                  </LineTextField>
+                  return (
+                    <SchedulePicker
+                      key={key}
+                      type={key}
+                      itemNames={cartItems
+                        .filter((item) => item.scheduleGroupKey === key)
+                        .map((item) => item.product.productName || item.product.name)}
+                      schedule={scheduleDetails[key]}
+                      slots={availableSlotsByType[key] || []}
+                      loading={Boolean(scheduleLoadingByType[key])}
+                      error={scheduleErrorsByType[key]}
+                      technicianSection={
+                        <Box>
+                          <LineTextField
+                            label={`${typeLabel} technician (optional)`}
+                            value={selectedTechnicianId || "__none__"}
+                            select
+                            renderValue={(value) =>
+                              value === "__none__"
+                                ? "Leave unassigned"
+                                : eligibleTechnicians.find((technician) => idOf(technician) === value)?.name || ""
+                            }
+                            disabled={techniciansLoading || Boolean(technicianLoadError)}
+                            onChange={(event) =>
+                              setSelectedTechniciansByType((current) => ({
+                                ...current,
+                                [key]: event.target.value === "__none__" ? "" : event.target.value,
+                              }))
+                            }
+                            sx={{ mt: 0.5 }}
+                          >
+                            <MenuItem value="__none__">Leave unassigned</MenuItem>
+                            {eligibleTechnicians.map((technician) => {
+                              const listedSkills = (technician.skillIds || [])
+                                .map(idOf)
+                                .map((skillId) => skillsById.get(skillId))
+                                .filter(Boolean);
+                              const skillSummary = requiredSkillIds.length
+                                ? requiredSkillLabels.join(", ") || `${requiredSkillIds.length} required skills`
+                                : listedSkills.join(", ");
+                              return (
+                                <MenuItem key={idOf(technician)} value={idOf(technician)}>
+                                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ width: "100%" }}>
+                                    <Box sx={{ minWidth: 0 }}>
+                                      <Typography variant="body2" noWrap>{technician.name}</Typography>
+                                      <Typography variant="caption" color="text.secondary" noWrap>{skillSummary}</Typography>
+                                    </Box>
+                                    <Chip
+                                      size="small"
+                                      variant="outlined"
+                                      color="success"
+                                      label={requiredSkillIds.length ? "Qualified" : "Skilled"}
+                                    />
+                                  </Stack>
+                                </MenuItem>
+                              );
+                            })}
+                            {!eligibleTechnicians.length && !techniciansLoading && !technicianLoadError ? (
+                              <MenuItem value="__unavailable__" disabled>No eligible technicians available</MenuItem>
+                            ) : null}
+                          </LineTextField>
 
-                  {techniciansLoading ? (
-                    <Typography variant="caption" color="text.secondary">Loading technicians and skills…</Typography>
-                  ) : null}
-                  {technicianLoadError ? (
-                    <Alert severity="error" variant="outlined" sx={{ mt: 1 }}>
-                      {technicianLoadError} You can continue without assigning a technician.
-                    </Alert>
-                  ) : null}
-                  {technicianSkillsError && !technicianLoadError ? (
-                    <Alert severity="warning" variant="outlined" sx={{ mt: 1 }}>
-                      Skill names could not be loaded; qualification is still checked using skill IDs.
-                    </Alert>
-                  ) : null}
-                  {!techniciansLoading && !technicianLoadError && !eligibleTechnicians.length ? (
-                    <Alert severity="warning" variant="outlined" sx={{ mt: 1 }}>
-                      {requiredSkillIds.length
-                        ? "No active technician matches all required skills."
-                        : "No active, available technicians were found."} You can continue without an assignment.
-                    </Alert>
-                  ) : null}
-                </Box>
+                          {techniciansLoading ? (
+                            <Typography variant="caption" color="text.secondary">Loading technicians and skills…</Typography>
+                          ) : null}
+                          {technicianLoadError ? (
+                            <Alert severity="error" variant="outlined" sx={{ mt: 1 }}>
+                              {technicianLoadError} You can continue without assigning a technician.
+                            </Alert>
+                          ) : null}
+                          {technicianSkillsError && !technicianLoadError ? (
+                            <Alert severity="warning" variant="outlined" sx={{ mt: 1 }}>
+                              Skill names could not be loaded; qualification is still checked using skill IDs.
+                            </Alert>
+                          ) : null}
+                          {!techniciansLoading && !technicianLoadError && !eligibleTechnicians.length ? (
+                            <Alert severity="warning" variant="outlined" sx={{ mt: 1 }}>
+                              {requiredSkillIds.length
+                                ? "No active technician matches all required skills."
+                                : "No active, available skilled technicians were found."} You can continue without an assignment.
+                            </Alert>
+                          ) : null}
+                        </Box>
+                      }
+                      onDateChange={(date) =>
+                        setScheduleDetails((current) => ({
+                          ...current,
+                          [key]: { ...current[key], date, timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
+                        }))
+                      }
+                      onSlotChange={(slot) =>
+                        setScheduleDetails((current) => ({
+                          ...current,
+                          [key]: {
+                            ...current[key],
+                            timeSlotId: slot.timeSlotId || slot._id,
+                            slotKey: slot.slotKey,
+                            startTime: slot.startTime,
+                            endTime: slot.endTime,
+                          },
+                        }))
+                      }
+                    />
+                  );
+                })}
               </Stack>
             }
             totals={orderTotals}
@@ -1708,7 +1818,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             color="text.secondary"
             sx={{ marginBottom: theme.spacing(3) }}
           >
-            The order and its delivery and site-visit schedules have been saved.
+            Separate orders and their schedules have been saved.
           </Typography>
 
           {/* Summary Box */}
@@ -1723,25 +1833,6 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             }}
           >
             <Stack spacing={1.25}>
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <Typography variant="body2" color="text.secondary">
-                  Order Ref No.
-                </Typography>
-                <Chip
-                  label={
-                    createdOrderData?.orderNumber || "ORD-CONFIRMED"
-                  }
-                  color="primary"
-                  size="small"
-                  sx={{ fontWeight: 800, borderRadius: "6px" }}
-                />
-              </Box>
               <Box sx={{ display: "flex", justifyContent: "space-between" }}>
                 <Typography variant="body2" color="text.secondary">
                   Customer
@@ -1750,38 +1841,57 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                   {customerDetails.fullName}
                 </Typography>
               </Box>
-              <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                <Typography variant="body2" color="text.secondary">
-                  Schedule Groups
-                </Typography>
-                <Stack spacing={0.5} alignItems="flex-end">
-                  {scheduleGroupTypes.map((key) => {
-                    const schedule = scheduleDetails[key];
-                    const slot = (availableSlotsByType[key] || []).find(
-                      (option) => option._id === schedule.timeSlotId,
-                    );
-                    return (
-                      <Typography key={key} variant="body2" fontWeight={600}>
-                        {key === "SITE_VISIT" ? "Site visit" : "Delivery"}: {schedule.date} ({slot?.startTime || "—"})
-                      </Typography>
-                    );
-                  })}
-                </Stack>
-              </Box>
-              <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                <Typography variant="body2" color="text.secondary">
-                  Payment Status
-                </Typography>
-                <Chip
-                  label={
-                    paymentStatus === "PAID" ? "PAID" : "COLLECT ON DELIVERY"
-                  }
-                  color={paymentStatus === "PAID" ? "success" : "warning"}
-                  size="small"
-                  variant="outlined"
-                  sx={{ fontWeight: 700 }}
-                />
-              </Box>
+              <Divider sx={{ my: 1 }} />
+              <Stack spacing={1.25}>
+                {createdOrders.map((createdOrder) => {
+                  const isSiteVisit =
+                    createdOrder.requiresSiteVisit ||
+                    createdOrder.fulfillmentGroups?.some((group) => group.type === "SITE_VISIT");
+                  const schedule = createdOrder.fulfillmentGroups?.[0];
+                  const quotePending = isSiteVisit && Number(createdOrder.totalAmount) === 0;
+                  return (
+                    <Box
+                      key={createdOrder._id || createdOrder.orderNumber}
+                      sx={{
+                        p: 1.25,
+                        border: `1px solid ${theme.palette.divider}`,
+                        borderRadius: "8px",
+                      }}
+                    >
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                        <Box>
+                          <Typography variant="body2" fontWeight={750}>
+                            {isSiteVisit ? "Mosquito Net · Site Visit" : "Product Installation"}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {schedule?.date
+                              ? `${new Date(schedule.date).toLocaleDateString("en-IN")} · ${schedule.startTime || "Time pending"}`
+                              : "Schedule saved"}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          label={createdOrder.orderNumber || "ORD-CONFIRMED"}
+                          color="primary"
+                          size="small"
+                          sx={{ fontWeight: 800, borderRadius: "6px" }}
+                        />
+                      </Stack>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 0.75 }}>
+                        <Chip
+                          label={quotePending ? "QUOTE PENDING" : createdOrder.paymentStatus || "PENDING"}
+                          color={quotePending ? "warning" : createdOrder.paymentStatus === "PAID" ? "success" : "default"}
+                          size="small"
+                          variant="outlined"
+                          sx={{ fontWeight: 700 }}
+                        />
+                        <Typography variant="body2" fontWeight={700}>
+                          {quotePending ? "Quote Pending" : formatCurrency(createdOrder.totalAmount)}
+                        </Typography>
+                      </Stack>
+                    </Box>
+                  );
+                })}
+              </Stack>
               <Divider sx={{ margin: theme.spacing(0.5, 0) }} />
               <Box
                 sx={{
@@ -1798,7 +1908,11 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                   fontWeight={800}
                   color={theme.palette.primary.main}
                 >
-                  {formatCurrency(createdOrderData?.totalAmount ?? orderTotals.totalAmount)}
+                  {formatCurrency(
+                    createdOrders.length
+                      ? createdOrders.reduce((sum, createdOrder) => sum + Number(createdOrder.totalAmount || 0), 0)
+                      : orderTotals.totalAmount,
+                  )}
                 </Typography>
               </Box>
               {cartItems.some((item) => item.pricePending) ? (

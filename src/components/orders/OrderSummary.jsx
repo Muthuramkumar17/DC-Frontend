@@ -10,7 +10,7 @@ import PersonOutline from "@mui/icons-material/PersonOutline";
 import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import LocationOnOutlined from "@mui/icons-material/LocationOnOutlined";
 import { formatCurrency } from "../../utils/format.js";
-import { getProductVisual } from "./orderTrackingConfig.js";
+import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 
 const OrderSummary = ({ customer, address, items = [], schedules = [], totals }) => {
   const theme = useTheme();
@@ -141,6 +141,7 @@ const OrderSummary = ({ customer, address, items = [], schedules = [], totals })
                             component="img"
                             src={visual.image}
                             alt={prodName}
+                            onError={(event) => handleProductImageError(event, visual.fallbackImage)}
                             sx={{ width: "100%", height: "100%", objectFit: "cover" }}
                           />
                         ) : (
@@ -154,7 +155,8 @@ const OrderSummary = ({ customer, address, items = [], schedules = [], totals })
                           {prodName}
                         </Typography>
                         <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }} noWrap>
-                          {item.variant?.displayName || "Standard"} · Qty: {item.quantity}
+                          {item.variant?.displayName || "Standard"}
+                          {!item.product?.requiresSiteVisit ? ` · Qty: ${item.quantity}` : ""}
                         </Typography>
                       </Box>
                     </Stack>
