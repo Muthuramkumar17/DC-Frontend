@@ -276,17 +276,6 @@ export const Technicians = () => {
           canDelete={canDelete}
           actions={[
             { id: "edit", label: COMMON.EDIT, require: "write", onClick: setEditor },
-            {
-              id: "avail",
-              label: TECHNICIANS.AVAILABLE,
-              require: "write",
-              onClick: async (row) => {
-                await setTechnicianAvailability(row._id, !row.isAvailable);
-                reload();
-              },
-            },
-            { id: "schedule", label: "Availability", require: "write", onClick: setScheduleFor },
-            { id: "skills", label: TECHNICIANS.SKILLS, require: "write", onClick: setSkillsFor },
             { id: "remove", label: COMMON.DELETE, require: "delete", onClick: setRemoveRow },
           ]}
         />

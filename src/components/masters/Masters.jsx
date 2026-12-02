@@ -21,6 +21,7 @@ import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
 import FormDialog from "../common/FormDialog.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
+import ProductPricingDialog from "./ProductPricingDialog.jsx";
 import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { ErrorBanner, FilterBar, PageStack } from "../../theme/styles/common.styles.js";
@@ -229,7 +230,24 @@ const Masters = ({ resourceKeyProp }) => {
           ]}
         />
       ) : null}
-      <FormDialog open={Boolean(editor)} title={editor?._id ? COMMON.EDIT : config.title} fields={config.fields} initialValues={editor} onClose={() => setEditor(null)} onSubmit={handleSave} />
+      {resourceKey === "pricing" ? (
+        <ProductPricingDialog
+          open={Boolean(editor)}
+          title={editor?._id ? COMMON.EDIT : config.title}
+          initialValues={editor}
+          onClose={() => setEditor(null)}
+          onSubmit={handleSave}
+        />
+      ) : (
+        <FormDialog
+          open={Boolean(editor)}
+          title={editor?._id ? COMMON.EDIT : config.title}
+          fields={config.fields}
+          initialValues={editor}
+          onClose={() => setEditor(null)}
+          onSubmit={handleSave}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(removeRow)}
         title={CONFIRM.DELETE_TITLE}

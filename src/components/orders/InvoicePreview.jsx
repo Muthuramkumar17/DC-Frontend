@@ -76,11 +76,11 @@ const getVariantLabel = (variant, lookups) => {
 };
 
 const getInvoiceLines = (order, invoice, items, lookups) => {
-  const sourceItems = invoice?.invoiceItems?.length
-    ? invoice.invoiceItems
-    : items?.length
+  const sourceItems = items?.length
       ? items
-      : order?.items || [];
+      : invoice?.invoiceItems?.length
+        ? invoice.invoiceItems
+        : order?.items || [];
 
   return sourceItems.map((item, index) => {
     const productRef = item.productId || item.product;
@@ -127,9 +127,10 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
   const lookups = buildLookups(catalog);
   const lines = getInvoiceLines(order, invoice, items, lookups);
   const subtotal = Number(invoice?.subtotal ?? order.subtotal ?? lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0));
-  const discount = Number(invoice?.discount ?? order.discount ?? 0);
+  const discount = Number(invoice?.discount ?? order.discountAmount ?? order.discount ?? 0);
+  const roundOff = Number(invoice?.roundOff ?? order.roundOffAmount ?? 0);
   const taxAmount = Number(invoice?.taxAmount ?? order.taxAmount ?? lines.reduce((sum, line) => sum + line.taxAmount, 0));
-  const total = Number(invoice?.totalAmount ?? order.totalAmount ?? subtotal - discount + taxAmount);
+  const total = Number(invoice?.totalAmount ?? Math.max(0, Number(order.totalAmount ?? subtotal + taxAmount) - discount + roundOff));
   const amountPaid = Number(invoice?.amountPaid ?? order.amountReceived ?? order.paidAmount ?? 0);
   const balanceDue = Number(invoice?.balanceDue ?? Math.max(0, total - amountPaid));
   const resolvedCustomer = customer || (order.customer && typeof order.customer === "object" ? order.customer : null);
@@ -179,8 +180,8 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
         id="invoice-print-area"
         sx={{
           width: "100%",
-          maxWidth: 850,
-          minHeight: 620,
+          maxWidth: 794,
+          minHeight: 1122,
           mx: "auto",
           p: { xs: 2, sm: 4 },
           bgcolor: "#fff",
@@ -197,13 +198,13 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
           },
         }}
       >
-        <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, justifyContent: "space-between", alignItems: "flex-start", gap: 2, mb: 3 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: "1fr auto", alignItems: "start", columnGap: 4, mb: 3 }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 1 }}>
               <Box component="img" src={jollyLogo} alt="Jolly Home Needs" sx={{ width: 118, height: 52, objectFit: "contain", objectPosition: "left center" }} />
               <Typography sx={{ fontWeight: 700, fontSize: "1.05rem" }}>Jolly Home Needs</Typography>
             </Box>
-            <Typography variant="body2" sx={{ color: "#52615d" }}>Invoice for products and services</Typography>
+            <Typography variant="body2" sx={{ color: "#52615d", mt: 0.5 }}>Invoice for products and services</Typography>
           </Box>
           <Box sx={{ textAlign: "right", flexShrink: 0 }}>
             <Typography sx={{ fontSize: "1.25rem", fontWeight: 700, letterSpacing: "0.04em" }}>INVOICE</Typography>
@@ -216,20 +217,29 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
         <Divider sx={{ borderColor: "#cfd8d5", mb: 2.5 }} />
 
         {resolvedCustomer || formatAddress(resolvedAddress) ? (
-          <Box sx={{ mb: 2.5 }}>
+          <Box sx={{ mb: 2.5, display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 4 }}>
             <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.04em", color: "#52615d", mb: 0.5 }}>
               BILL TO
             </Typography>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.04em", color: "#52615d", mb: 0.5 }}>
+              SERVICE ADDRESS
+            </Typography>
+            <Box>
             {resolvedCustomer?.fullName ? <Typography variant="body2" sx={{ fontWeight: 600 }}>{resolvedCustomer.fullName}</Typography> : null}
             {resolvedCustomer?.mobile || resolvedCustomer?.phone ? (
               <Typography variant="body2" sx={{ color: "#52615d" }}>{resolvedCustomer.mobile || resolvedCustomer.phone}</Typography>
             ) : null}
             {resolvedCustomer?.email ? <Typography variant="body2" sx={{ color: "#52615d" }}>{resolvedCustomer.email}</Typography> : null}
-            {formatAddress(resolvedAddress) ? <Typography variant="body2" sx={{ color: "#52615d" }}>{formatAddress(resolvedAddress)}</Typography> : null}
+            </Box>
+            <Box>
+              {formatAddress(resolvedAddress) ? formatAddress(resolvedAddress).split(", ").map((line, index) => (
+                <Typography key={`${line}-${index}`} variant="body2" sx={{ color: "#52615d" }}>{line}</Typography>
+              )) : <Typography variant="body2" sx={{ color: "#52615d" }}>—</Typography>}
+            </Box>
           </Box>
         ) : null}
 
-        <Table size="small" sx={{ mb: 2.5, "& th": { bgcolor: "#f1f5f3", fontWeight: 700 }, "& td, & th": { borderColor: "#dce3e0", px: { xs: 0.75, sm: 1.25 }, py: 1.25 } }}>
+        <Table size="small" sx={{ mb: 2.5, tableLayout: "fixed", "& th": { bgcolor: "#f1f5f3", fontWeight: 700 }, "& td, & th": { borderColor: "#dce3e0", px: { xs: 0.75, sm: 1.25 }, py: 1.25 }, "& th:nth-of-type(1), & td:nth-of-type(1)": { width: "46%" }, "& th:nth-of-type(2), & td:nth-of-type(2)": { width: "10%" }, "& th:nth-of-type(3), & td:nth-of-type(3)": { width: "15%" }, "& th:nth-of-type(4), & td:nth-of-type(4)": { width: "13%" }, "& th:nth-of-type(5), & td:nth-of-type(5)": { width: "16%" } }}>
           <TableHead>
             <TableRow>
               <TableCell>Description</TableCell>
@@ -263,7 +273,7 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
           </TableBody>
         </Table>
 
-        <Box sx={{ maxWidth: 340, ml: "auto" }}>
+        <Box sx={{ width: "100%", maxWidth: 340, ml: "auto", fontVariantNumeric: "tabular-nums" }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.5 }}>
             <Typography variant="body2">Subtotal</Typography>
             <Typography variant="body2">{formatCurrency(subtotal)}</Typography>
@@ -272,6 +282,12 @@ const InvoicePreview = ({ order = {}, invoice = null, items = [], customer = nul
             <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.5 }}>
               <Typography variant="body2">Discount</Typography>
               <Typography variant="body2">-{formatCurrency(discount)}</Typography>
+            </Box>
+          ) : null}
+          {roundOff !== 0 ? (
+            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.5 }}>
+              <Typography variant="body2">Round-off</Typography>
+              <Typography variant="body2">{formatCurrency(roundOff)}</Typography>
             </Box>
           ) : null}
           <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.5 }}>

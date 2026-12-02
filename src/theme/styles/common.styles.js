@@ -57,9 +57,9 @@ export const FilterBar = styled(Stack)(({ theme }) => ({
       borderColor: theme.palette.divider,
     },
     "&:hover fieldset": { borderColor: theme.palette.primary.light },
-    "&.Mui-focused": { boxShadow: theme.palette.shadows.focus },
+    "&.Mui-focused": { boxShadow: "none" },
     "&.Mui-focused fieldset": {
-      borderColor: theme.palette.primary.main,
+      borderColor: theme.palette.divider,
       borderWidth: 1,
     },
   },

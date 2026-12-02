@@ -112,6 +112,7 @@ export const listAddresses = async (customerId) => {
     ? { ...response, data: (response.data || []).filter((row) => String(row.customer?._id || row.customer) === String(customerId)) }
     : response;
 };
+export const getAddress = (id) => get(`/addresses/${id}`);
 export const createAddress = (customerIdOrPayload, maybePayload) => {
   const payload = typeof customerIdOrPayload === "string"
     ? { ...maybePayload, customer: customerIdOrPayload }
@@ -267,6 +268,7 @@ export const generateOrderInvoice = async (id, order = null) => {
   return { data: { invoice: response?.data || response, payments: existing.data.payments } };
 };
 export const recordOrderPayment = (orderId, payload) => post("/payments", { orderId, ...payload });
+export const updateOrderPaymentAdjustments = (orderId, payload) => put(`/payments/order/${orderId}/adjustments`, payload);
 export const saveOrderDraft = createOrder;
 
 export const listSubscriptions = (params) => get("/subscriptions", { params });
@@ -440,6 +442,7 @@ export const listVisits = async (params) => {
     const toIstInstant = (minutes) =>
       new Date(Date.parse(`${scheduledDate}T00:00:00+05:30`) + minutes * 60000).toISOString();
     const slotString = `${formatTimeInMinutes(startMinutes)} - ${formatTimeInMinutes(endMinutes)}`;
+    const visitStatus = String(order.status || scheduleGroup?.status || "PENDING").toUpperCase();
 
     return {
       _id: order._id,
@@ -461,7 +464,10 @@ export const listVisits = async (params) => {
       scheduledEnd: scheduledDate ? toIstInstant(endMinutes) : null,
       scheduledHour: Math.floor(startMinutes / 60) % 24,
       timeSlot: slotString,
-      status: order.status === "COMPLETED" ? "COMPLETED" : order.status === "CANCELLED" ? "CANCELLED" : order.technicianId ? "ASSIGNED" : "PENDING",
+      // Keep the order workflow status. Previously every assigned technician
+      // forced the calendar status to ASSIGNED, hiding IN_PROGRESS filtering
+      // and preventing the in-progress color from being rendered.
+      status: visitStatus,
       notes: order.notes,
       address: order.addressId,
     };

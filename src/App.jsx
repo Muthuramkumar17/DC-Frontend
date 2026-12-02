@@ -25,6 +25,7 @@ const App = () => (
       <Route path={ROUTES.LOGIN} element={<Login />} />
       <Route path={ROUTES.ADMIN_LOGIN} element={<Login />} />
       <Route path={ROUTES.STAFF_LOGIN} element={<Login />} />
+      <Route path={ROUTES.TECHNICIAN_LOGIN} element={<Login />} />
 
       {/* Role-specific dashboards */}
       <Route path={ROUTES.ADMIN_DASHBOARD} element={<RoleRoute allowedRoles={[USER_ROLE.ADMIN]}><AppLayout><PermissionRoute module={PERMISSION_MODULE.DASHBOARD}><Dashboard /></PermissionRoute></AppLayout></RoleRoute>} />

@@ -202,10 +202,14 @@ export const computeOrderProgress = (
   const status = String(
     flowStatus || (includeSiteVisitStages ? initialStatus : order?.status || initialStatus) || "",
   ).toUpperCase();
+  // A fulfillment group usually contains technician/in-progress transitions,
+  // while the order contains the earlier confirmation transition. Reading only
+  // the first non-empty history makes completed steps such as Confirmed appear
+  // as Pending even though the stepper has already passed them.
   const historySources = includeSiteVisitStages
     ? [siteVisitGroup?.statusHistory, order?.statusHistory, visit?.statusHistory]
     : [order?.statusHistory, visit?.statusHistory];
-  const history = historySources.find((entries) => Array.isArray(entries) && entries.length) || [];
+  const history = historySources.flatMap((entries) => (Array.isArray(entries) ? entries : []));
   const currentDefinition = statusDefinitions.find((definition) => definition.code === status);
   const isCancelled = Boolean(currentDefinition?.isCancellation);
 
@@ -226,6 +230,14 @@ export const computeOrderProgress = (
         Number(left.definition.displayOrder || 0) - Number(right.definition.displayOrder || 0),
     );
 
+  const currentStep = timeline.find(({ definition: stepDefinition }) => stepDefinition.code === status);
+  const completedStepFallbackDate =
+    findHistoryDate(history, [status]) ||
+    order?.updatedAt ||
+    order?.createdAt ||
+    visit?.createdAt ||
+    null;
+
   const steps = timeline.map(({ definition, step }, index) => {
     const historyDate = findHistoryDate(history, [definition.code]);
     let date = historyDate;
@@ -237,6 +249,11 @@ export const computeOrderProgress = (
     }
     if (!date && definition.code === status) {
       date = order?.deliveredAt || visit?.completedAt || order?.createdAt || null;
+    }
+    // If a legacy order has no explicit history row for an earlier status,
+    // keep the completed step dated instead of incorrectly showing Pending.
+    if (!date && currentStep && step.sequence < currentStep.step.sequence) {
+      date = completedStepFallbackDate;
     }
 
     return {
