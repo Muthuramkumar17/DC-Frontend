@@ -29,8 +29,8 @@ export const NAVIGATION = [
     allowedRoles: [USER_ROLE.ADMIN],
     items: [
       { id: "products", label: "Products", path: masterPath("products"), iconKey: "products" },
-      { id: "components", label: "Components", path: masterPath("product-attributes"), iconKey: "serviceTypes" },
-      { id: "pricing", label: "Pricing Rules", path: masterPath("pricing"), iconKey: "pricing" },
+      { id: "components", label: "Product Attributes", path: masterPath("product-attributes"), iconKey: "serviceTypes" },
+      { id: "pricing", label: "Pricing ", path: masterPath("pricing"), iconKey: "pricing" },
       { id: "time-slots", label: "Time Slots", path: masterPath("time-slots"), iconKey: "timeSlots" },
       { id: "taxes", label: "Taxes", path: masterPath("taxes"), iconKey: "taxes" },
     ],
@@ -40,9 +40,9 @@ export const NAVIGATION = [
     allowedRoles: [USER_ROLE.ADMIN],
     items: [
       { id: "technicians", label: "Technicians", path: ROUTES.TECHNICIANS, iconKey: "technicians" },
-      { id: "users", label: "Users & Roles", path: ROUTES.USERS, iconKey: "users" },
-      { id: "role-permissions", label: "Roles & Permissions", path: ROUTES.ROLE_PERMISSIONS, iconKey: "roles" },
-      { id: "audit", label: "Audit Logs", path: ROUTES.AUDIT, iconKey: "audit" },
+      // { id: "users", label: "Users & Roles", path: ROUTES.USERS, iconKey: "users" },
+      // { id: "role-permissions", label: "Roles & Permissions", path: ROUTES.ROLE_PERMISSIONS, iconKey: "roles" },
+      // { id: "audit", label: "Audit Logs", path: ROUTES.AUDIT, iconKey: "audit" },
     ],
   },
 ];

@@ -81,7 +81,7 @@ export const idOf = (value) => {
 export const toOptions = (rows = [], labelKey = "name") =>
   rows.map((row) => ({
     value: String(row._id || row.id || row.value),
-    label: row[labelKey] || row.roleName || row.name || row.code || String(row._id),
+    label: row[labelKey] || row.roleName || row.name || row.fullName || row.email || row.code || String(row._id),
     code: row.code,
     pricingBasis: row.pricingBasis,
     requiresSiteVisit: row.requiresSiteVisit,

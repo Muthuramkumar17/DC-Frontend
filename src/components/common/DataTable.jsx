@@ -56,6 +56,14 @@ const highlightMatches = (text, searchTerm) => {
 const renderValue = (row, column, index, searchTerm) => {
   if (column.serial) return index + 1;
   const value = getByPath(row, column.key);
+  if (column.availability) {
+    return (
+      <StatusChip
+        code={value ? "AVAILABLE" : "UNAVAILABLE"}
+        label={value ? "Available" : "Unavailable"}
+      />
+    );
+  }
   if (column.status) return <StatusChip code={value} />;
   if (column.currency) return formatCurrency(value);
   if (column.datetime) return formatDateTime(value);

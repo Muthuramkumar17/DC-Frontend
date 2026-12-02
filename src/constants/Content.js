@@ -291,12 +291,11 @@ export const TECHNICIANS = {
   NEW: "New technician",
   EMPTY: "No technicians yet.",
   SKILLS: "Skills",
-  AVAILABLE: "Available",
   COLUMNS: [
     { key: "name", label: "Name" },
     { key: "mobile", label: "Mobile" },
     { key: "email", label: "Email" },
-    { key: "isAvailable", label: "On duty", boolean: true },
+    { key: "isAvailable", label: "Availability", availability: true },
     { key: "isActive", label: "Active", boolean: true },
   ],
   FIELDS: [
@@ -313,12 +312,14 @@ export const USERS = {
   NEW: "New user",
   EMPTY: "No users yet.",
   COLUMNS: [
+    { key: "name", label: "Name" },
     { key: "email", label: "Email" },
     { key: "roleId.roleName", label: "Role" },
     { key: "isActive", label: "Active", boolean: true },
     { key: "lastLoginAt", label: "Last login", datetime: true },
   ],
   FIELDS: [
+    { name: "name", label: "User name", type: "text", required: true },
     { name: "email", label: "Email", type: "text", required: true },
     { name: "password", label: "Password", type: "password", requiredOnCreate: true },
     { name: "roleId", label: "Role", type: "select", ref: "roles", required: true },
@@ -426,11 +427,6 @@ export const MASTER_CONFIG = {
     columns: [
       { key: "productVariantDisplay", label: "Product and attributes", width: "64%", align: "left" },
       { key: "price", label: "Price", currency: true, width: "22%", align: "right" },
-    ],
-    fields: [
-      { name: "productVariantId", label: "Product variant", type: "text", required: true },
-      { name: "taxId", label: "Tax", type: "text" },
-      { name: "price", label: "Price", type: "number", required: true },
     ],
   },
   durations: {

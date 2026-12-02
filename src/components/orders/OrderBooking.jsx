@@ -70,6 +70,13 @@ const isServiceProduct = (product) =>
   product?.bookingCategory === "SERVICE" ||
   product?.productType === "SUBSCRIPTION";
 
+const sanitizeDigits = (value, maxLength) =>
+  value.replace(/\D/g, "").slice(0, maxLength);
+const sanitizeLetters = (value) =>
+  value.replace(/[^\p{L}\s.'-]/gu, "");
+const sanitizeAddressText = (value) =>
+  value.replace(/[^\p{L}\p{N}\s.,\/#-]/gu, "");
+
 /**
  * Modern minimalist line text field with bottom border and floating error tooltip.
  * Completely eliminates bulky card boxes and layout-shifting error messages.
@@ -594,16 +601,26 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   // Step 1 Validation & Proceed
   const handleProceedToStep2 = () => {
     const errors = {};
+    // Only fields marked required in the form are validated here. Optional
+    // fields (alternate mobile, email, address type, apartment, and area)
+    // must never block moving to the next booking step.
     if (!customerDetails.fullName.trim())
       errors.fullName = "Full name is required";
     const mobileDigits = customerDetails.mobile.trim().replace(/\D/g, "");
     if (!mobileDigits || mobileDigits.length !== 10)
       errors.mobile = "10-digit mobile number required";
+    const alternateMobileDigits = customerDetails.alternateMobile.trim().replace(/\D/g, "");
+    if (alternateMobileDigits && alternateMobileDigits.length !== 10)
+      errors.alternateMobile = "Alternate mobile must contain 10 digits";
+    const email = customerDetails.email.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+      errors.email = "Enter a valid email address";
     if (!addressDetails.doorNo.trim())
       errors.doorNo = "House/Flat number is required";
     if (!addressDetails.street.trim())
       errors.street = "Street address is required";
     if (!addressDetails.city.trim()) errors.city = "City is required";
+    if (!addressDetails.state.trim()) errors.state = "State is required";
     if (
       !addressDetails.pincode.trim() ||
       addressDetails.pincode.trim().length !== 6
@@ -1196,7 +1213,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                         onChange={(e) => {
                           setCustomerDetails((prev) => ({
                             ...prev,
-                            fullName: e.target.value,
+                            fullName: sanitizeLetters(e.target.value),
                           }));
                           if (step1Errors.fullName)
                             setStep1Errors((prev) => ({
@@ -1221,9 +1238,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                         label="Mobile"
                         value={customerDetails.mobile}
                         onChange={(e) => {
-                          const digits = e.target.value
-                            .replace(/\D/g, "")
-                            .slice(0, 10);
+                          const digits = sanitizeDigits(e.target.value, 10);
                           setCustomerDetails((prev) => ({
                             ...prev,
                             mobile: digits,
@@ -1236,7 +1251,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                         }}
                         error={step1Errors.mobile}
                         required
-                        inputProps={{ maxLength: 10 }}
+                        inputProps={{ maxLength: 10, inputMode: "numeric" }}
                       />
                       {customerSuggestionAnchor === "mobile" &&
                       matchedCustomers.length ? (
@@ -1251,27 +1266,31 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       label="Alternate mobile"
                       value={customerDetails.alternateMobile}
                       onChange={(e) => {
-                        const digits = e.target.value
-                          .replace(/\D/g, "")
-                          .slice(0, 10);
+                        const digits = sanitizeDigits(e.target.value, 10);
                         setCustomerDetails((prev) => ({
                           ...prev,
                           alternateMobile: digits,
                         }));
+                        if (step1Errors.alternateMobile)
+                          setStep1Errors((prev) => ({ ...prev, alternateMobile: null }));
                       }}
-                      inputProps={{ maxLength: 10 }}
+                      error={step1Errors.alternateMobile}
+                        inputProps={{ maxLength: 10, inputMode: "numeric" }}
                     />
 
                     <LineTextField
                       label="Email"
                       type="email"
                       value={customerDetails.email}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setCustomerDetails((prev) => ({
                           ...prev,
                           email: e.target.value,
-                        }))
-                      }
+                        }));
+                        if (step1Errors.email)
+                          setStep1Errors((prev) => ({ ...prev, email: null }));
+                      }}
+                      error={step1Errors.email}
                     />
                   </Box>
                 </Box>
@@ -1468,7 +1487,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       onChange={(e) => {
                         setAddressDetails((prev) => ({
                           ...prev,
-                          doorNo: e.target.value,
+                          doorNo: sanitizeAddressText(e.target.value),
                         }));
                         if (step1Errors.doorNo)
                           setStep1Errors((prev) => ({ ...prev, doorNo: null }));
@@ -1483,7 +1502,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       onChange={(e) =>
                         setAddressDetails((prev) => ({
                           ...prev,
-                          apartmentName: e.target.value,
+                          apartmentName: sanitizeAddressText(e.target.value),
                         }))
                       }
                     />
@@ -1494,7 +1513,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       onChange={(e) => {
                         setAddressDetails((prev) => ({
                           ...prev,
-                          street: e.target.value,
+                          street: sanitizeAddressText(e.target.value),
                         }));
                         if (step1Errors.street)
                           setStep1Errors((prev) => ({ ...prev, street: null }));
@@ -1509,7 +1528,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       onChange={(e) =>
                         setAddressDetails((prev) => ({
                           ...prev,
-                          area: e.target.value,
+                          area: sanitizeAddressText(e.target.value),
                         }))
                       }
                     />
@@ -1527,7 +1546,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                         onChange={(e) => {
                           setAddressDetails((prev) => ({
                             ...prev,
-                            city: e.target.value,
+                            city: sanitizeLetters(e.target.value),
                           }));
                           if (step1Errors.city)
                             setStep1Errors((prev) => ({ ...prev, city: null }));
@@ -1539,12 +1558,15 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       <LineTextField
                         label="State"
                         value={addressDetails.state}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setAddressDetails((prev) => ({
                             ...prev,
-                            state: e.target.value,
-                          }))
-                        }
+                            state: sanitizeLetters(e.target.value),
+                          }));
+                          if (step1Errors.state)
+                            setStep1Errors((prev) => ({ ...prev, state: null }));
+                        }}
+                        error={step1Errors.state}
                         required
                       />
                     </Box>
@@ -1553,9 +1575,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       label="Pincode"
                       value={addressDetails.pincode}
                       onChange={(e) => {
-                        const digits = e.target.value
-                          .replace(/\D/g, "")
-                          .slice(0, 6);
+                        const digits = sanitizeDigits(e.target.value, 6);
                         setAddressDetails((prev) => ({
                           ...prev,
                           pincode: digits,
@@ -1568,7 +1588,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                       }}
                       error={step1Errors.pincode}
                       required
-                      inputProps={{ maxLength: 6 }}
+                      inputProps={{ maxLength: 6, inputMode: "numeric" }}
                     />
                   </Box>
                 </Box>

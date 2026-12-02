@@ -112,8 +112,8 @@ const VIEW_TABS = [
 const DATE_PRESETS = [
   { id: "ALL", label: "All Dates" },
   { id: "TODAY", label: "Today" },
-  { id: "7D", label: "Last 7 Days" },
-  { id: "30D", label: "Last 30 Days" },
+  { id: "7D", label: "This Week" },
+  { id: "30D", label: "This Month" },
 ];
 
 /** Retryable error strip. */

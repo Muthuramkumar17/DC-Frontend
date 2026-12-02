@@ -41,7 +41,14 @@ const Login = () => {
 
   const isAdmin = location.pathname.startsWith("/admin");
   const isStaff = location.pathname.startsWith("/staff");
-  const portalLabel = isAdmin ? "Admin Portal" : isStaff ? "Staff Portal" : "Sign In";
+  const isTechnician = location.pathname.startsWith("/technician");
+  const portalLabel = isAdmin
+    ? "Admin Portal"
+    : isStaff
+      ? "Staff Portal"
+      : isTechnician
+        ? "Technician Portal"
+        : "Sign In";
 
   if (isReady && isAuthenticated) {
     return <Navigate to={getRoleHomeRoute(user?.roleId?.roleName)} replace />;

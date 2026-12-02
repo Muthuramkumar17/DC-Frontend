@@ -49,7 +49,9 @@ import {
   listOrderStatuses,
   listTechnicians,
   listPaymentMethods,
+  getAddress,
   recordOrderPayment,
+  updateOrderPaymentAdjustments,
   patchOrderStatus,
   updateOrderSiteVisitQuote,
   updateOrderFulfillmentGroup,
@@ -71,6 +73,11 @@ import {
 } from "./orderTrackingConfig.js";
 
 const EMPTY_LOOKUP = Object.freeze({});
+
+const installmentLabel = (index) => {
+  const labels = ["First", "Second", "Third", "Fourth", "Fifth"];
+  return `${labels[index] || `${index + 1}th`} payment`;
+};
 
 const getScheduleDateInput = (order, fallback) => {
   const dateValue =
@@ -95,16 +102,34 @@ const getScheduleDateInput = (order, fallback) => {
 
 const formatAddress = (address) => {
   if (!address || typeof address !== "object") return "Service address not specified";
-  return [
-    address.doorNo,
-    address.apartmentName,
-    address.street,
-    address.area,
-    address.city,
-    address.pincode,
-  ]
-    .filter(Boolean)
-    .join(", ") || "Service address not specified";
+  const lines = [
+    ["Type", address.label],
+    ["Door No", address.doorNo],
+    ["Apartment", address.apartmentName],
+    ["Street", address.street],
+    ["Area", address.area],
+    ["Landmark", address.landmark],
+    ["City", address.city],
+    ["State", address.state],
+    ["Pincode", address.pincode],
+  ].filter(([, value]) => Boolean(value));
+
+  if (!lines.length) return "Service address not specified";
+
+  return (
+    <Stack spacing={0.35}>
+      {lines.map(([title, value]) => (
+        <Box key={title} sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+          <Typography component="span" variant="body2" sx={{ minWidth: 82, color: "text.secondary", fontWeight: 700 }}>
+            {title}:
+          </Typography>
+          <Typography component="span" variant="body2" sx={{ color: "text.primary" }}>
+            {value}
+          </Typography>
+        </Box>
+      ))}
+    </Stack>
+  );
 };
 
 const FulfillmentStepper = ({ progress, isSiteVisit, statusError = "" }) => {
@@ -360,14 +385,14 @@ const FulfillmentGroupCard = ({
           ) : null}
 
           <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700, mt: 0.5 }}>
-            Fulfillment status
+            Change status
           </Typography>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
             <TextField
               select
               size="small"
               fullWidth
-              label="Change status"
+              SelectProps={{ inputProps: { "aria-label": "Change status" } }}
               value={selectedStatus}
               onChange={(event) => setSelectedStatus(event.target.value)}
             >
@@ -420,6 +445,7 @@ export default function OrderDetailsDrawer({
   } = lookups || {};
 
   const [fetchedDetail, setFetchedDetail] = useState(null);
+  const [fetchedAddress, setFetchedAddress] = useState(null);
   const [invoiceBundle, setInvoiceBundle] = useState(null);
   const [siteVisitQuoteInput, setSiteVisitQuoteInput] = useState("");
   const [savingSiteVisitQuote, setSavingSiteVisitQuote] = useState(false);
@@ -454,6 +480,8 @@ export default function OrderDetailsDrawer({
   const [installmentMethod, setInstallmentMethod] = useState("");
   const [installmentReference, setInstallmentReference] = useState("");
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState("0");
+  const [savingAdjustments, setSavingAdjustments] = useState(false);
 
   const targetOrderId =
     visit?.order?._id ||
@@ -492,6 +520,7 @@ export default function OrderDetailsDrawer({
       endTime: "",
     });
     setFetchedDetail(null);
+    setFetchedAddress(null);
     setInvoiceBundle(null);
     setLoadingDetails(true);
 
@@ -563,10 +592,42 @@ export default function OrderDetailsDrawer({
     return rawOrder || {};
   }, [fetchedDetail, directOrder, visit]);
 
+  const addressId = useMemo(
+    () => refId(visit?.address || order?.address || order?.addressId),
+    [visit?.address, order?.address, order?.addressId],
+  );
+
+  useEffect(() => {
+    const rawAddress = visit?.address || order?.address || order?.addressId;
+    if (!open || !addressId || (rawAddress && typeof rawAddress === "object")) {
+      setFetchedAddress(null);
+      return undefined;
+    }
+
+    let active = true;
+    getAddress(addressId)
+      .then((response) => {
+        if (active) setFetchedAddress(response?.data || response || null);
+      })
+      .catch(() => {
+        if (active) setFetchedAddress(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, addressId, visit?.address, order?.address, order?.addressId]);
+
   useEffect(() => {
     const quotedAmount = order?.siteVisitReport?.quotedAmount;
     setSiteVisitQuoteInput(quotedAmount == null ? "" : String(quotedAmount));
   }, [order?._id, order?.siteVisitReport?.quotedAmount]);
+
+  useEffect(() => {
+    if (open && order?._id) {
+      setDiscountAmount(String(order.discountAmount || 0));
+    }
+  }, [open, order?._id]);
 
   const visitsList = useMemo(() => {
     if (Array.isArray(fetchedDetail?.visits) && fetchedDetail.visits.length) return fetchedDetail.visits;
@@ -703,8 +764,8 @@ export default function OrderDetailsDrawer({
   const resolvedAddress = useMemo(() => {
     const raw = visit?.address || order?.address || order?.addressId;
     if (raw && typeof raw === "object" && (raw.city || raw.street || raw.doorNo)) return raw;
-    return addresses[refId(raw)] || raw || null;
-  }, [visit, order, addresses]);
+    return fetchedAddress || addresses[refId(raw)] || raw || null;
+  }, [visit, order, addresses, fetchedAddress]);
 
   const orderNumber =
     order?.orderNumber ||
@@ -857,6 +918,7 @@ export default function OrderDetailsDrawer({
     ];
   }, [order, products, visit, primaryVisit, orderNumber, hasFulfillmentGroupCards]);
 
+  const hasSiteVisitProduct = items.some((item) => item.requiresSiteVisit);
   const scheduledDateValue =
     primaryVisit?.scheduledStart ||
     order?.installationDate ||
@@ -871,6 +933,9 @@ export default function OrderDetailsDrawer({
     order?.taxAmount ?? (Number(order?.cgstAmount || 0) + Number(order?.sgstAmount || 0))
   );
   const totalAmount = Number(order?.totalAmount ?? subtotal + taxAmount);
+  const discountValue = Number(discountAmount) || 0;
+  const adjustmentsDirty = discountValue !== Number(order?.discountAmount || 0);
+  const adjustedTotal = Math.max(0, Math.round(totalAmount - discountValue));
   const siteVisitStatus = siteVisitGroup
     ? getFulfillmentGroupStatus(order, siteVisitGroup, orderStatuses)
     : String(order?.siteVisitStatus || trackingStatus).toUpperCase();
@@ -891,6 +956,7 @@ export default function OrderDetailsDrawer({
     !hasFulfillmentGroupCards &&
     (Boolean(visit) ||
       (canWrite && Boolean(targetOrderId) && !isTerminalOrderStatus(trackingStatus, orderStatuses)));
+  const showPaymentSummary = showFinancialSummary || (hasSiteVisitFlow && quoteStageReached);
   const hasPendingSiteVisitQuote =
     items.some((item) => item.requiresSiteVisit && item.pricePending) && !hasSavedSiteVisitQuote;
   const invoiceObj = invoiceBundle?.invoice || null;
@@ -904,12 +970,14 @@ export default function OrderDetailsDrawer({
     Number(order?.paidAmount || order?.amountReceived || 0),
     installmentPaidAmount,
   );
-  const balanceDue = Math.max(0, totalAmount - paidAmount);
+  const balanceDue = Math.max(0, adjustedTotal - paidAmount);
   const resolvedPaymentStatus = balanceDue <= 0
     ? "PAID"
     : paidAmount > 0
       ? "PARTIAL"
       : "PENDING";
+  const canCollectPayment =
+    Boolean(invoiceObj || hasSavedSiteVisitQuote || (!hasSiteVisitFlow && items.length > 0));
   const showQuantityColumn = items.some((item) => !item.requiresSiteVisit);
 
   const handleRecordPayment = async () => {
@@ -931,6 +999,26 @@ export default function OrderDetailsDrawer({
       notify(error?.response?.data?.message || error?.message || "Unable to record payment.", "error");
     } finally {
       setRecordingPayment(false);
+    }
+  };
+
+  const handleSaveAdjustments = async () => {
+    if (!targetOrderId || !canWrite || savingAdjustments) return;
+    try {
+      setSavingAdjustments(true);
+      const response = await updateOrderPaymentAdjustments(targetOrderId, {
+        discountAmount: discountValue,
+      });
+      const updatedOrder = response?.data || response;
+      if (updatedOrder?._id) {
+        setFetchedDetail((previous) => (previous?.order ? { ...previous, order: updatedOrder } : updatedOrder));
+      }
+      notify("Payment adjustments saved successfully.", "success");
+      refresh?.();
+    } catch (error) {
+      notify(error?.response?.data?.message || error?.message || "Unable to save payment adjustments.", "error");
+    } finally {
+      setSavingAdjustments(false);
     }
   };
 
@@ -1050,12 +1138,19 @@ export default function OrderDetailsDrawer({
       const response = await patchOrderStatus(targetId, { status: statusToSave });
       const savedOrder = response?.data || response;
       const savedStatus = savedOrder?.status;
-      if (savedStatus !== statusToSave) {
+      const completionHeldForPayment =
+        statusToSave === "COMPLETED" && savedStatus === "PAYMENT_PENDING";
+      if (!savedStatus || (savedStatus !== statusToSave && !completionHeldForPayment)) {
         throw new Error("The backend did not confirm the requested order status.");
       }
       setSelectedStatus(savedStatus);
       statusSelectionTouched.current = false;
-      notify("Order status updated.", "success");
+      notify(
+        completionHeldForPayment
+          ? "Fulfillment is complete. The order will be marked completed after payment."
+          : "Order status updated.",
+        "success",
+      );
       setFetchedDetail((prev) => {
         if (!prev) return { ...order, ...savedOrder, status: savedStatus };
         return prev.order
@@ -1778,9 +1873,13 @@ export default function OrderDetailsDrawer({
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: hasSiteVisitFlow
-                ? "minmax(0, 1fr)"
-                : { xs: "1fr", md: "1.15fr 0.85fr" },
+              gridTemplateColumns:
+                !hasSiteVisitFlow &&
+                !hasSiteVisitProduct &&
+                showOrderActions &&
+                showPaymentSummary
+                  ? { xs: "1fr", md: "1.15fr 0.85fr" }
+                  : "minmax(0, 1fr)",
               alignItems: "stretch",
               gap: 2.5,
             }}
@@ -1924,7 +2023,7 @@ export default function OrderDetailsDrawer({
             ) : null}
 
             {/* Payment and quote details */}
-            {(showFinancialSummary || (hasSiteVisitFlow && quoteStageReached)) ? (
+            {showPaymentSummary ? (
               <Box
                 sx={{
                   order: hasSiteVisitFlow ? 1 : 2,
@@ -2038,14 +2137,36 @@ export default function OrderDetailsDrawer({
                   </Typography>
                 </Stack>
 
+                {canWrite && targetOrderId ? (
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
+                    <TextField
+                      label="Discount"
+                      type="number"
+                      size="small"
+                      value={discountAmount}
+                      onChange={(event) => setDiscountAmount(event.target.value)}
+                      inputProps={{ min: 0, max: totalAmount, step: "0.01" }}
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleSaveAdjustments}
+                      disabled={savingAdjustments || discountValue < 0 || discountValue > totalAmount}
+                      sx={{ gridColumn: { xs: "auto", sm: "1 / -1" }, justifySelf: "start" }}
+                    >
+                      {savingAdjustments ? "Saving adjustments…" : "Apply discount / round-off"}
+                    </Button>
+                  </Box>
+                ) : null}
+
                 <Divider />
 
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Typography variant="subtitle1" fontWeight={800} color="text.primary">
-                    Total
+                    Payable total
                   </Typography>
                   <Typography variant="subtitle1" fontWeight={800} color="primary.main">
-                    {formatCurrency(totalAmount)}
+                    {formatCurrency(adjustedTotal)}
                   </Typography>
                 </Stack>
 
@@ -2076,7 +2197,7 @@ export default function OrderDetailsDrawer({
                     {payments.map((payment, index) => (
                       <Stack key={payment._id || payment.paymentNumber || index} direction="row" justifyContent="space-between" gap={1}>
                         <Typography variant="caption">
-                          #{payment.installmentNumber || index + 1} · {payment.purpose === "PARTIAL_PAYMENT" ? "Partial payment" : humanize(payment.purpose || "Advance payment")}
+                          #{payment.installmentNumber || index + 1} · {installmentLabel(index)}
                         </Typography>
                         <Typography variant="caption" fontWeight={700}>{formatCurrency(payment.amount)}</Typography>
                       </Stack>
@@ -2085,18 +2206,38 @@ export default function OrderDetailsDrawer({
                 </Box>
               ) : null}
 
-              {(invoiceObj || hasSavedSiteVisitQuote) && balanceDue > 0 && canWrite ? (
+              {canCollectPayment && targetOrderId && balanceDue > 0 && canWrite ? (
                 <Box sx={{ mt: 0.5, p: 1.5, borderRadius: "10px", border: `1px solid ${theme.palette.divider}` }}>
                   <Typography variant="caption" fontWeight={750}>Collect next installment</Typography>
                   <Stack spacing={1} sx={{ mt: 1 }}>
-                    <TextField label="Amount received (₹)" type="number" size="small" value={installmentAmount} onChange={(event) => setInstallmentAmount(event.target.value)} inputProps={{ min: 0.01, max: balanceDue, step: "0.01" }} />
+                    <TextField
+                      label="Amount received (₹)"
+                      type="number"
+                      size="small"
+                      value={installmentAmount}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        if (raw === "") {
+                          setInstallmentAmount("");
+                          return;
+                        }
+                        const amount = Number(raw);
+                        setInstallmentAmount(
+                          Number.isFinite(amount)
+                            ? String(Math.min(Math.max(amount, 0), balanceDue))
+                            : "",
+                        );
+                      }}
+                      inputProps={{ min: 0.01, max: balanceDue, step: "0.01" }}
+                      helperText={`Maximum payable: ${formatCurrency(balanceDue)}`}
+                    />
                     <TextField select label="Payment method" size="small" value={installmentMethod} onChange={(event) => setInstallmentMethod(event.target.value)}>
                       {paymentMethods.map((method) => <MenuItem key={method._id} value={method.methodName}>{method.methodName}</MenuItem>)}
                     </TextField>
                     {!String(installmentMethod).toLowerCase().includes("cash") ? (
                       <TextField label="Transaction / reference no." size="small" value={installmentReference} onChange={(event) => setInstallmentReference(event.target.value)} />
                     ) : null}
-                    <Button variant="contained" size="small" onClick={handleRecordPayment} disabled={recordingPayment || !installmentMethod || Number(installmentAmount) <= 0 || Number(installmentAmount) > balanceDue}>
+                    <Button variant="contained" size="small" onClick={handleRecordPayment} disabled={recordingPayment || adjustmentsDirty || !installmentMethod || Number(installmentAmount) <= 0 || Number(installmentAmount) > balanceDue}>
                       {recordingPayment ? "Saving…" : "Record installment"}
                     </Button>
                   </Stack>

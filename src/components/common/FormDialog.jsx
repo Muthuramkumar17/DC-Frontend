@@ -199,7 +199,13 @@ export const FormDialog = ({
         for (const endpoint of refs) {
           const result = await listMaster(endpoint, { limit: 100 });
           const rows = result.data || [];
-          const labelKey = endpoint === "roles" ? "roleName" : endpoint === "product-attributes" ? "attributeName" : "name";
+          const labelKey = endpoint === "roles"
+            ? "roleName"
+            : endpoint === "product-attributes"
+              ? "attributeName"
+              : endpoint === "users"
+                ? "email"
+                : "name";
           next[endpoint] = toOptions(rows, labelKey);
           next[`${endpoint}Options`] = next[endpoint];
         }

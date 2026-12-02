@@ -3,7 +3,7 @@
  * @description Modern Sidebar with streamlined navigation, theme toggle,
  * and user profile in the sidebar footer. Completely eliminates the cluttered top header.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
@@ -121,6 +121,22 @@ const SideNav = ({
   const { canRead, isTechnician, canSeeCatalog } = usePermission();
   const groups = useMemo(() => visibleNavigation(canRead, isTechnician, canSeeCatalog, roleName), [canRead, isTechnician, canSeeCatalog, roleName]);
   const [expandedGroups, setExpandedGroups] = useState({});
+  const navigationListRef = useRef(null);
+
+  useEffect(() => {
+    const navigationList = navigationListRef.current;
+    const activeItem = navigationList?.querySelector('[data-active-navigation-item="true"]');
+    if (!navigationList || !activeItem) return;
+
+    const navigationBounds = navigationList.getBoundingClientRect();
+    const activeBounds = activeItem.getBoundingClientRect();
+
+    if (activeBounds.top < navigationBounds.top) {
+      navigationList.scrollTop -= navigationBounds.top - activeBounds.top;
+    } else if (activeBounds.bottom > navigationBounds.bottom) {
+      navigationList.scrollTop += activeBounds.bottom - navigationBounds.bottom;
+    }
+  }, [path]);
 
   const renderItem = (item) => {
     const children = item.children || [];
@@ -132,7 +148,13 @@ const SideNav = ({
         [USER_ROLE.TECHNICIAN]: ROUTES.TECHNICIAN_CALENDAR,
       }[roleName] || item.path);
     } else if (roleName === USER_ROLE.ADMIN) {
-      if (item.id === "orders-list") itemPath = ROUTES.ADMIN_ORDERS;
+      if (item.id === "dashboard") itemPath = ROUTES.ADMIN_DASHBOARD;
+      else if (item.id === "customers") itemPath = ROUTES.ADMIN_CUSTOMERS;
+      else if (item.id === "technicians") itemPath = ROUTES.ADMIN_TECHNICIANS;
+      else if (item.id === "users") itemPath = ROUTES.ADMIN_USERS;
+      else if (item.id === "role-permissions") itemPath = ROUTES.ADMIN_ROLES;
+      else if (item.id === "audit") itemPath = ROUTES.ADMIN_AUDIT;
+      else if (item.id === "orders-list") itemPath = ROUTES.ADMIN_ORDERS;
       else if (item.id === "order-new") itemPath = ROUTES.ADMIN_ORDER_NEW;
       else if (item.id === "order-calendar") itemPath = ROUTES.ADMIN_ORDER_CALENDAR;
       else if (item.id === "order-settings") itemPath = ROUTES.ADMIN_ORDER_SETTINGS;
@@ -142,7 +164,12 @@ const SideNav = ({
       else if (item.id === "order-calendar") itemPath = ROUTES.STAFF_ORDER_CALENDAR;
       else if (item.id === "order-settings") itemPath = ROUTES.STAFF_ORDER_SETTINGS;
     }
-    const active = Boolean(itemPath && (path === itemPath || path.startsWith(`${itemPath}/`)));
+    const active = Boolean(
+      itemPath &&
+        (path === itemPath || (
+          item.id !== "orders-list" && path.startsWith(`${itemPath}/`)
+        ))
+    );
     const hasActiveChild = children.some((child) =>
       child.path && (path === child.path || path.startsWith(`${child.path}/`))
     );
@@ -151,38 +178,57 @@ const SideNav = ({
 
     return (
       <Box key={item.id}>
-        <Tooltip title={isCollapsed ? item.label : ""} placement="right">
-          <NavButton
-            isActive={active || hasActiveChild}
-            disableRipple
-            disableTouchRipple
-            sx={isCollapsed ? { px: 0, justifyContent: "center" } : undefined}
-            onClick={(event) => {
-              if (children.length) {
-                setExpandedGroups((current) => ({
-                  ...current,
-                  [item.id]: !(current[item.id] ?? hasActiveChild),
-                }));
-              } else if (item.id === "account") {
-                onAccount(event);
-              } else {
-                navigate(itemPath);
-              }
-              if (isMobile && !children.length) onClose();
-            }}
-          >
-            <ListItemIcon>
-              <Icon htmlColor="currentColor" />
-            </ListItemIcon>
-            {isCollapsed ? null : (
-              <ListItemText
-                primary={item.label}
-                primaryTypographyProps={{ variant: "body2", noWrap: true, sx: { fontSize: "0.875rem" } }}
-              />
-            )}
-            {children.length && !isCollapsed ? (expanded ? <ExpandLess /> : <ExpandMore />) : null}
-          </NavButton>
-        </Tooltip>
+        <Box sx={{ display: "flex", alignItems: "center", mx: 1.5, my: 0.25 }}>
+          <Tooltip title={isCollapsed ? item.label : ""} placement="right">
+            <NavButton
+              component={children.length ? "div" : "button"}
+              isActive={active || hasActiveChild}
+              data-active-navigation-item={active ? "true" : undefined}
+              disableRipple
+              disableTouchRipple
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                width: "auto",
+                mx: 0,
+                my: 0,
+                ...(isCollapsed ? { px: 0, justifyContent: "center" } : {}),
+              }}
+              onClick={children.length ? undefined : (event) => {
+                if (item.id === "account") {
+                  onAccount(event);
+                } else {
+                  navigate(itemPath);
+                }
+                if (isMobile) onClose();
+              }}
+            >
+              <ListItemIcon>
+                <Icon htmlColor="currentColor" />
+              </ListItemIcon>
+              {isCollapsed ? null : (
+                <ListItemText
+                  primary={item.label}
+                  primaryTypographyProps={{ variant: "body2", noWrap: true, sx: { fontSize: "0.875rem" } }}
+                />
+              )}
+            </NavButton>
+          </Tooltip>
+          {children.length > 0 && !isCollapsed ? (
+            <IconButton
+              aria-label={`${expanded ? "Collapse" : "Expand"} ${item.label}`}
+              aria-expanded={expanded}
+              size="small"
+              onClick={() => setExpandedGroups((current) => ({
+                ...current,
+                [item.id]: !(current[item.id] ?? hasActiveChild),
+              }))}
+              sx={{ ml: 0.25, color: "text.secondary", flexShrink: 0 }}
+            >
+              {expanded ? <ExpandLess /> : <ExpandMore />}
+            </IconButton>
+          ) : null}
+        </Box>
         {children.length ? (
           <Collapse in={expanded} timeout="auto" unmountOnExit>
             <List disablePadding>{children.map((child) => renderItem(child))}</List>
@@ -246,7 +292,7 @@ const SideNav = ({
       </BrandRow>
 
       {/* Nav List items */}
-      <Box sx={{ flex: 1, overflowY: "auto", py: 1 }}>
+      <Box ref={navigationListRef} sx={{ flex: 1, overflowY: "auto", py: 1 }}>
         {groups.map((group) => (
           <List key={group.group} disablePadding sx={{ mb: 1 }}>
             {isCollapsed ? null : <SectionCaption sx={{ pt: 1.5, pb: 0.5, px: 2.25 }}>{group.group}</SectionCaption>}

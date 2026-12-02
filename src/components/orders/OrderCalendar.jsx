@@ -135,7 +135,7 @@ export const OrderCalendar = () => {
   // Filtered visits
   const filteredVisits = useMemo(() => {
     return visits.filter((v) => {
-      if (statusFilter !== "ALL" && v.status !== statusFilter) return false;
+      if (statusFilter !== "ALL" && String(v.status || "").toUpperCase() !== statusFilter) return false;
       if (techFilter !== "ALL") {
         const techId = v.technician?._id || v.technician;
         if (techFilter === "UNASSIGNED" && techId) return false;
@@ -526,60 +526,63 @@ export const OrderCalendar = () => {
             overflow: "hidden",
           }}
         >
-          {/* Week Days Header Row */}
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: calendarView === "WEEK" ? "70px repeat(7, 1fr)" : "70px 1fr",
-              borderBottom: 1,
-              borderColor: "divider",
-              bgcolor: (t) => (t.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "action.hover"),
-            }}
-          >
-            <Box sx={{ p: 2, borderRight: 1, borderColor: "divider" }} />
-            {(calendarView === "WEEK"
-              ? currentWeekDays
-              : currentWeekDays.filter((d) => d.dateStr === selectedDateStr)
-            ).map((day) => (
-              <Box
-                key={day.dateStr}
-                onClick={() => setSelectedDateStr(day.dateStr)}
-                sx={{
-                  p: 1.5,
-                  textAlign: "center",
-                  cursor: "pointer",
-                  borderRight: 1,
-                  borderColor: "divider",
-                  bgcolor: day.isSelected ? "rgba(14,138,126,0.06)" : "transparent",
-                  "&:hover": { bgcolor: "action.hover" },
-                }}
-              >
-                <Typography variant="caption" color="text.secondary" fontWeight={700} textTransform="uppercase">
-                  {day.dayName}
-                </Typography>
+          <Box sx={{ maxHeight: 786, overflowY: "auto" }}>
+            {/* Week Days Header Row */}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: calendarView === "WEEK" ? "70px repeat(7, 1fr)" : "70px 1fr",
+                position: "sticky",
+                top: 0,
+                zIndex: 1,
+                borderBottom: 1,
+                borderColor: "divider",
+                bgcolor: "background.default",
+              }}
+            >
+              <Box sx={{ p: 2, borderRight: 1, borderColor: "divider" }} />
+              {(calendarView === "WEEK"
+                ? currentWeekDays
+                : currentWeekDays.filter((d) => d.dateStr === selectedDateStr)
+              ).map((day) => (
                 <Box
+                  key={day.dateStr}
+                  onClick={() => setSelectedDateStr(day.dateStr)}
                   sx={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: "50%",
-                    mx: "auto",
-                    mt: 0.5,
-                    display: "grid",
-                    placeItems: "center",
-                    bgcolor: day.isToday ? "primary.main" : "transparent",
-                    color: day.isToday ? "#ffffff" : "text.primary",
-                    fontWeight: 700,
-                    fontSize: "14px",
+                    p: 1.5,
+                    textAlign: "center",
+                    cursor: "pointer",
+                    borderRight: 1,
+                    borderColor: "divider",
+                    bgcolor: day.isSelected ? "rgba(14,138,126,0.06)" : "transparent",
+                    "&:hover": { bgcolor: "action.hover" },
                   }}
                 >
-                  {day.dayNum}
+                  <Typography variant="caption" color="text.secondary" fontWeight={700} textTransform="uppercase">
+                    {day.dayName}
+                  </Typography>
+                  <Box
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: "50%",
+                      mx: "auto",
+                      mt: 0.5,
+                      display: "grid",
+                      placeItems: "center",
+                      bgcolor: day.isToday ? "primary.main" : "transparent",
+                      color: day.isToday ? "#ffffff" : "text.primary",
+                      fontWeight: 700,
+                      fontSize: "14px",
+                    }}
+                  >
+                    {day.dayNum}
+                  </Box>
                 </Box>
-              </Box>
-            ))}
-          </Box>
+              ))}
+            </Box>
 
-          {/* Time Slots Grid Rows */}
-          <Box sx={{ maxHeight: 680, overflowY: "auto" }}>
+            {/* Time Slots Grid Rows */}
             {HOURS.map((hour) => {
               const hourLabel = `${hour % 12 || 12} ${hour >= 12 ? "PM" : "AM"}`;
               const activeDays = calendarView === "WEEK"
@@ -643,6 +646,7 @@ export const OrderCalendar = () => {
                         sx={{
                           borderRight: 1,
                           borderColor: "divider",
+                          minWidth: 0,
                           p: 0.75,
                           cursor: hourVisits.length ? "default" : "pointer",
                           bgcolor: day.isSelected ? "rgba(14,138,126,0.02)" : "transparent",
@@ -652,7 +656,7 @@ export const OrderCalendar = () => {
                         }}
                       >
                         {hourVisits.map((visit) => {
-                          const statusCfg = STATUS_CONFIG[visit.status] || STATUS_CONFIG.PENDING;
+                          const statusCfg = STATUS_CONFIG[String(visit.status || "PENDING").toUpperCase()] || STATUS_CONFIG.PENDING;
                           return (
                             <Box
                               key={visit._id}
@@ -661,6 +665,9 @@ export const OrderCalendar = () => {
                                 setSelectedVisit(visit);
                               }}
                               sx={{
+                                width: "100%",
+                                minWidth: 0,
+                                boxSizing: "border-box",
                                 p: 1,
                                 mb: 0.5,
                                 borderRadius: "8px",
