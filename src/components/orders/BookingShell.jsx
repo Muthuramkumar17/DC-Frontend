@@ -275,6 +275,7 @@ export const BookingShell = ({
 
           <Button
             variant="contained"
+            disableRipple
             onClick={onNext}
             disabled={nextDisabled || nextLoading}
             endIcon={
@@ -292,6 +293,11 @@ export const BookingShell = ({
               boxShadow: "0 2px 8px rgba(14, 138, 126, 0.25)",
               "&:hover": {
                 boxShadow: "0 4px 14px rgba(14, 138, 126, 0.35)",
+              },
+              "&.Mui-focusVisible": {
+                outline: "2px solid",
+                outlineColor: "primary.dark",
+                outlineOffset: 2,
               },
             }}
           >

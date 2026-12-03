@@ -7,6 +7,7 @@
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Divider from "@mui/material/Divider";
@@ -25,6 +26,7 @@ export const ProductConfigDialog = ({
   quoteLoading,
   quantity,
   needsSiteVisit,
+  showSiteVisitNotice = false,
   canAdd,
   onAdd,
   onClose,
@@ -147,6 +149,11 @@ export const ProductConfigDialog = ({
               "&::-webkit-scrollbar-thumb": { bgcolor: "divider", borderRadius: "3px" },
             }}
           >
+            {showSiteVisitNotice ? (
+              <Alert severity="info" variant="outlined" sx={{ mb: 2, fontWeight: 600 }}>
+                This item needs a site visit and will be booked separately.
+              </Alert>
+            ) : null}
             {children}
           </Box>
 

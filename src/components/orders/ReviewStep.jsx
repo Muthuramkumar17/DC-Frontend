@@ -315,7 +315,13 @@ export const ReviewStep = ({
             </Button>
           ) : null}
         </Stack>
-        <CartPanel items={items} totals={totals} readOnly />
+        <CartPanel
+          items={items}
+          totals={totals}
+          readOnly
+          hidePendingPrice
+          hideTotal={paymentStatus === "PAID" || paymentStatus === "PARTIAL"}
+        />
       </Box>
 
       {/* ── 3. Payment section ───────────────────────────────────── */}
@@ -383,7 +389,7 @@ export const ReviewStep = ({
           </ChoiceTile>
         </Box>
 
-        {/* 3b. PAID branch — method + amount + ref */}
+        {/* 3b. Paid or partial branch — method + amount + ref */}
         {(paymentStatus === "PAID" || paymentStatus === "PARTIAL") && (
           <Stack spacing={2.5}>
             <Divider />
@@ -418,11 +424,11 @@ export const ReviewStep = ({
               sx={{
                 display: "grid",
                 gap: 2,
-                gridTemplateColumns: { xs: "1fr", sm: paymentStatus === "PAID" ? "1fr 1fr" : "1fr" },
+                gridTemplateColumns: { xs: "1fr", sm: paymentStatus === "PAID" || paymentStatus === "PARTIAL" ? "1fr 1fr" : "1fr" },
               }}
             >
-              {paymentStatus === "PAID" ? (
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) auto" }, gap: 1, alignItems: "start" }}>
+              {paymentStatus === "PAID" || paymentStatus === "PARTIAL" ? (
+                <Box sx={{ display: "grid", gridColumn: "1 / -1", gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) auto" }, gap: 1, alignItems: "start" }}>
                   <TextField
                     label="Discount"
                     type="number"
@@ -437,13 +443,27 @@ export const ReviewStep = ({
                     onClick={() => onApplyDiscount(discountDraft)}
                     sx={{ minHeight: 40, whiteSpace: "nowrap" }}
                   >
-                    Apply discount / round-off
+                    Apply
                   </Button>
-                  {Number(discountAmount) > 0 ? (
-                    <Typography variant="caption" color="success.main" sx={{ gridColumn: "1 / -1" }}>
-                      Payable after discount: {formatCurrency(payableTotal)}
+                  <Box
+                    sx={{
+                      gridColumn: "1 / -1",
+                      pt: 1,
+                      borderTop: 1,
+                      borderColor: "divider",
+                      display: "flex",
+                      alignItems: "baseline",
+                      justifyContent: "space-between",
+                      gap: 2,
+                    }}
+                  >
+                    <Typography variant="body2" fontWeight={700}>
+                      {Number(discountAmount) > 0 ? "Total after discount" : "Total payable"}
                     </Typography>
-                  ) : null}
+                    <Typography variant="h6" fontWeight={800} color="primary.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(payableTotal)}
+                    </Typography>
+                  </Box>
                 </Box>
               ) : null}
               <TextField

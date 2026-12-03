@@ -88,8 +88,15 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
   const configurationReady =
     optionsLoaded && !loading && !loadError && (hasNoOptions || Boolean(selectedVariant));
   const noOptionMessage = product?.requiresSiteVisit
-    ? "No components are configured. Add this product now; pricing will be confirmed after the site visit."
+    ? "No attributes configured."
     : "This product has no active option or price configured yet.";
+  const noOptionsAlertSx = product?.requiresSiteVisit
+    ? {
+        justifyContent: "center",
+        textAlign: "center",
+        "& .MuiAlert-message": { width: "100%", textAlign: "center" },
+      }
+    : undefined;
 
   useEffect(() => {
     if (selectedVariant && idOf(selectedVariant) !== variantId) {
@@ -182,7 +189,13 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
         {loading ? <Alert severity="info">Loading product options…</Alert> : null}
         {loadError ? <Alert severity="error">{loadError}</Alert> : null}
         {!loading && !loadError && product && hasNoOptions ? (
-          <Alert severity={product.requiresSiteVisit ? "info" : "warning"}>{noOptionMessage}</Alert>
+          <Alert
+            severity={product.requiresSiteVisit ? "info" : "warning"}
+            icon={product.requiresSiteVisit ? false : undefined}
+            sx={noOptionsAlertSx}
+          >
+            {noOptionMessage}
+          </Alert>
         ) : null}
         {product && attributes.length && Object.keys(selectedValues).length === attributes.length && !selectedVariant ? <Alert severity="warning">The selected combination is not available.</Alert> : null}
       </Stack>
@@ -206,7 +219,11 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
       {loading ? <Alert severity="info" sx={{ gridColumn: "1 / -1" }}>Loading product options…</Alert> : null}
       {loadError ? <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>{loadError}</Alert> : null}
       {!loading && !loadError && product && hasNoOptions ? (
-        <Alert severity={product.requiresSiteVisit ? "info" : "warning"} sx={{ gridColumn: "1 / -1" }}>
+      <Alert
+        severity={product.requiresSiteVisit ? "info" : "warning"}
+        icon={product.requiresSiteVisit ? false : undefined}
+        sx={{ gridColumn: "1 / -1", ...noOptionsAlertSx }}
+      >
           {noOptionMessage}
         </Alert>
       ) : null}

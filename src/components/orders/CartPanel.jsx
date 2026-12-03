@@ -55,6 +55,8 @@ export const CartPanel = ({
   onQtyChange,
   onRemove,
   readOnly = false,
+  hidePendingPrice = false,
+  hideTotal = false,
   emptyHint = "Your cart is empty. Tap a product to add it.",
 }) => {
   const hasPending = items.some((item) => item.pricePending);
@@ -190,19 +192,21 @@ export const CartPanel = ({
                     ) : (
                       <QuantityStepper value={item.quantity} onChange={(qty) => onQtyChange(item.id, qty)} size={22} />
                     )}
-                    <Stack
-                      direction="row"
-                      alignItems="baseline"
-                      spacing={0.75}
-                      sx={{ flexShrink: 0, ml: "auto", whiteSpace: "nowrap" }}
-                    >
-                      <Typography variant="caption" color="text.secondary">
-                        Amount
-                      </Typography>
-                      <Typography fontWeight={700} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                        {item.pricePending ? "Price pending" : formatCurrency(item.totalAmount)}
-                      </Typography>
-                    </Stack>
+                    {hidePendingPrice && item.pricePending ? null : (
+                      <Stack
+                        direction="row"
+                        alignItems="baseline"
+                        spacing={0.75}
+                        sx={{ flexShrink: 0, ml: "auto", whiteSpace: "nowrap" }}
+                      >
+                        <Typography variant="caption" color="text.secondary">
+                          Amount
+                        </Typography>
+                        <Typography fontWeight={700} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                          {item.pricePending ? "Price pending" : formatCurrency(item.totalAmount)}
+                        </Typography>
+                      </Stack>
+                    )}
                   </Box>
                 </Box>
               </Box>
@@ -243,15 +247,19 @@ export const CartPanel = ({
                   {formatCurrency(totals.taxAmount)}
                 </Typography>
               </Stack>
-              <Divider sx={{ my: 0.5 }} />
-              <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-                <Typography variant="body1" fontWeight={700} color="text.primary" sx={{ fontSize: "1rem" }}>
-                  Total
-                </Typography>
-                <Typography variant="body1" fontWeight={700} color="primary.main" sx={{ fontSize: "1.125rem", fontVariantNumeric: "tabular-nums" }}>
-                  {formatCurrency(totals.totalAmount)}
-                </Typography>
-              </Stack>
+              {!hideTotal ? (
+                <>
+                  <Divider sx={{ my: 0.5 }} />
+                  <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                    <Typography variant="body1" fontWeight={700} color="text.primary" sx={{ fontSize: "1rem" }}>
+                      Total
+                    </Typography>
+                    <Typography variant="body1" fontWeight={700} color="primary.main" sx={{ fontSize: "1.125rem", fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(totals.totalAmount)}
+                    </Typography>
+                  </Stack>
+                </>
+              ) : null}
             </Stack>
           )}
         </Box>
