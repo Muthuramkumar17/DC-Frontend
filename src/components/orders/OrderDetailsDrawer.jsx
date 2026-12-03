@@ -51,6 +51,7 @@ import {
   listPaymentMethods,
   getAddress,
   recordOrderPayment,
+  updateOrder,
   updateOrderPaymentAdjustments,
   patchOrderStatus,
   updateOrderSiteVisitQuote,
@@ -77,6 +78,34 @@ const EMPTY_LOOKUP = Object.freeze({});
 const installmentLabel = (index) => {
   const labels = ["First", "Second", "Third", "Fourth", "Fifth"];
   return `${labels[index] || `${index + 1}th`} payment`;
+};
+
+const addRefundStep = (progress, refundStatus, refundDate) => {
+  const steps = [
+    ...progress.steps,
+    {
+      key: "REFUND",
+      stepNumber: progress.steps.length + 1,
+      label: refundStatus === "PROCESSED" ? "Refunded" : "Refund",
+      shortLabel: refundStatus === "PROCESSED" ? "Refunded" : "Refund",
+      date: refundStatus === "PROCESSED" ? refundDate : null,
+      dateLabel:
+        refundStatus === "PROCESSED"
+          ? refundDate
+            ? formatShortDate(refundDate)
+            : "Processed"
+          : "Pending",
+      Icon: PaymentsOutlined,
+    },
+  ];
+  const activeIndex = refundStatus === "PROCESSED" ? steps.length - 1 : progress.activeIndex;
+
+  return {
+    ...progress,
+    steps,
+    activeIndex,
+    progressPercent: steps.length > 1 ? (activeIndex / (steps.length - 1)) * 100 : 0,
+  };
 };
 
 const getScheduleDateInput = (order, fallback) => {
@@ -212,7 +241,7 @@ const FulfillmentStepper = ({ progress, isSiteVisit, statusError = "" }) => {
                   {step.shortLabel || step.label}
                 </Typography>
                 <Typography variant="caption" sx={{ color: "text.secondary", fontSize: "0.68rem" }}>
-                  {step.date ? formatShortDate(step.date) : "Pending"}
+                  {step.dateLabel || (step.date ? formatShortDate(step.date) : "Pending")}
                 </Typography>
               </Box>
             );
@@ -231,6 +260,9 @@ const FulfillmentGroupCard = ({
   orderStatuses,
   orderStatusError,
   technicianLoadError,
+  showRefundStep,
+  refundStatus,
+  refundDate,
   canWrite,
   assigning,
   statusUpdating,
@@ -281,6 +313,9 @@ const FulfillmentGroupCard = ({
     ),
     [order, group, currentStatus, isSiteVisit, orderStatuses],
   );
+  const displayedTracking = showRefundStep
+    ? addRefundStep(tracking, refundStatus, refundDate)
+    : tracking;
 
   useEffect(() => {
     setSelectedTechnicianId(currentTechnicianId);
@@ -324,7 +359,7 @@ const FulfillmentGroupCard = ({
       </Stack>
 
       <FulfillmentStepper
-        progress={tracking}
+        progress={displayedTracking}
         isSiteVisit={isSiteVisit}
         statusError={orderStatusError}
       />
@@ -482,6 +517,7 @@ export default function OrderDetailsDrawer({
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [discountAmount, setDiscountAmount] = useState("0");
   const [savingAdjustments, setSavingAdjustments] = useState(false);
+  const [savingRefundStatus, setSavingRefundStatus] = useState(false);
 
   const targetOrderId =
     visit?.order?._id ||
@@ -838,7 +874,7 @@ export default function OrderDetailsDrawer({
   const currentStatusIsListed = visibleStatuses.some((status) => status.code === trackingStatus);
   const statusMeta = getStatusThemeMeta(theme, trackingStatus, orderStatuses);
   const StatusIcon = statusMeta.Icon;
-  const { steps, activeIndex, isCancelled, progressPercent } = useMemo(
+  const orderProgress = useMemo(
     () => computeOrderProgress(order, primaryVisit, hasSiteVisitFlow, orderStatuses),
     [order, primaryVisit, hasSiteVisitFlow, orderStatuses]
   );
@@ -970,12 +1006,26 @@ export default function OrderDetailsDrawer({
     Number(order?.paidAmount || order?.amountReceived || 0),
     installmentPaidAmount,
   );
-  const balanceDue = Math.max(0, adjustedTotal - paidAmount);
-  const resolvedPaymentStatus = balanceDue <= 0
+  const isFullyPaid =
+    String(order?.paymentStatus || "").toUpperCase() === "PAID" ||
+    String(invoiceObj?.status || "").toUpperCase() === "PAID" ||
+    paidAmount >= adjustedTotal;
+  const balanceDue = isFullyPaid ? 0 : Math.max(0, adjustedTotal - paidAmount);
+  const resolvedPaymentStatus = isFullyPaid
     ? "PAID"
     : paidAmount > 0
       ? "PARTIAL"
       : "PENDING";
+  const isCancelledOrder = String(order?.status || trackingStatus).toUpperCase() === "CANCELLED";
+  const refundStatus = String(order?.refundStatus || "").toUpperCase();
+  const displayPaymentStatus =
+    isCancelledOrder && refundStatus === "PROCESSED" ? "REFUNDED" : resolvedPaymentStatus;
+  const showRefundStatus = isCancelledOrder && paidAmount > 0 && Boolean(refundStatus);
+  const showRefundStep = isCancelledOrder && isFullyPaid && paidAmount > 0 && Boolean(refundStatus);
+  const displayProgress = showRefundStep
+    ? addRefundStep(orderProgress, refundStatus, order?.updatedAt)
+    : orderProgress;
+  const { steps, activeIndex, isCancelled, progressPercent } = displayProgress;
   const canCollectPayment =
     Boolean(invoiceObj || hasSavedSiteVisitQuote || (!hasSiteVisitFlow && items.length > 0));
   const showQuantityColumn = items.some((item) => !item.requiresSiteVisit);
@@ -1003,7 +1053,7 @@ export default function OrderDetailsDrawer({
   };
 
   const handleSaveAdjustments = async () => {
-    if (!targetOrderId || !canWrite || savingAdjustments) return;
+    if (!targetOrderId || !canWrite || savingAdjustments || isFullyPaid || isCancelledOrder) return;
     try {
       setSavingAdjustments(true);
       const response = await updateOrderPaymentAdjustments(targetOrderId, {
@@ -1019,6 +1069,28 @@ export default function OrderDetailsDrawer({
       notify(error?.response?.data?.message || error?.message || "Unable to save payment adjustments.", "error");
     } finally {
       setSavingAdjustments(false);
+    }
+  };
+
+  const handleRefundStatusChange = async (event) => {
+    const nextRefundStatus = event.target.value;
+    if (!targetOrderId || !canWrite || savingRefundStatus) return;
+    try {
+      setSavingRefundStatus(true);
+      const response = await updateOrder(targetOrderId, { refundStatus: nextRefundStatus });
+      const updatedOrder = response?.data || response;
+      if (!updatedOrder?._id) {
+        throw new Error("The backend did not return the updated order.");
+      }
+      setFetchedDetail((previous) =>
+        previous?.order ? { ...previous, order: updatedOrder } : updatedOrder,
+      );
+      notify("Refund status updated.", "success");
+      refresh?.();
+    } catch (error) {
+      notify(error?.response?.data?.message || error?.message || "Unable to update refund status.", "error");
+    } finally {
+      setSavingRefundStatus(false);
     }
   };
 
@@ -1446,6 +1518,9 @@ export default function OrderDetailsDrawer({
                   orderStatuses={orderStatuses}
                   orderStatusError={orderStatusError}
                   technicianLoadError={technicianLoadError}
+                  showRefundStep={showRefundStep}
+                  refundStatus={refundStatus}
+                  refundDate={order?.updatedAt}
                   canWrite={canWrite && !isTerminalOrderStatus(getFulfillmentGroupStatus(order, group, orderStatuses), orderStatuses)}
                   assigning={assigning}
                   statusUpdating={statusUpdating}
@@ -1522,7 +1597,7 @@ export default function OrderDetailsDrawer({
                       : theme.palette.divider;
 
                   return (
-                    <Tooltip key={step.key} title={`${step.label} · ${formatShortDate(step.date)}`} arrow>
+                    <Tooltip key={step.key} title={`${step.label} · ${step.dateLabel || formatShortDate(step.date)}`} arrow>
                       <Box
                         sx={{
                           display: "flex",
@@ -1586,7 +1661,7 @@ export default function OrderDetailsDrawer({
                           variant="caption"
                           sx={{ color: "text.secondary", mt: 0.35, fontSize: "0.74rem" }}
                         >
-                          {step.date ? formatShortDate(step.date) : "Pending"}
+                          {step.dateLabel || (step.date ? formatShortDate(step.date) : "Pending")}
                         </Typography>
                       </Box>
                     </Tooltip>
@@ -2137,7 +2212,7 @@ export default function OrderDetailsDrawer({
                   </Typography>
                 </Stack>
 
-                {canWrite && targetOrderId ? (
+                {canWrite && targetOrderId && !isFullyPaid && !isCancelledOrder ? (
                   <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
                     <TextField
                       label="Discount"
@@ -2154,7 +2229,7 @@ export default function OrderDetailsDrawer({
                       disabled={savingAdjustments || discountValue < 0 || discountValue > totalAmount}
                       sx={{ gridColumn: { xs: "auto", sm: "1 / -1" }, justifySelf: "start" }}
                     >
-                      {savingAdjustments ? "Saving adjustments…" : "Apply discount / round-off"}
+                      {savingAdjustments ? "Saving…" : "Apply"}
                     </Button>
                   </Box>
                 ) : null}
@@ -2170,20 +2245,69 @@ export default function OrderDetailsDrawer({
                   </Typography>
                 </Stack>
 
-                <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="caption" color="text.secondary">
-                    Balance Due
-                  </Typography>
-                  <Typography variant="caption" fontWeight={750} color={balanceDue > 0 ? "warning.main" : "success.main"}>
-                    {formatCurrency(balanceDue)}
-                  </Typography>
-                </Stack>
+                {balanceDue > 0 && !isCancelledOrder ? (
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="caption" color="text.secondary">
+                      Balance Due
+                    </Typography>
+                    <Typography variant="caption" fontWeight={750} color="warning.main">
+                      {formatCurrency(balanceDue)}
+                    </Typography>
+                  </Stack>
+                ) : null}
               </Stack>
+
+              {showRefundStatus ? (
+                <Box sx={{ p: 1.5, borderRadius: "10px", border: `1px solid ${theme.palette.divider}` }}>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) minmax(0, 1fr)" },
+                      alignItems: "center",
+                      columnGap: 2,
+                      rowGap: 1.5,
+                      mt: 1,
+                    }}
+                  >
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {refundStatus === "PROCESSED" ? "Refunded amount" : "Amount to refund"}
+                      </Typography>
+                      <Typography variant="body2" fontWeight={700} sx={{ whiteSpace: "nowrap" }}>
+                        {formatCurrency(paidAmount)}
+                      </Typography>
+                    </Stack>
+                    {canWrite && targetOrderId ? (
+                      <TextField
+                        select
+                        label="Status"
+                        size="small"
+                        fullWidth
+                        value={refundStatus}
+                        onChange={handleRefundStatusChange}
+                        disabled={savingRefundStatus}
+                        sx={{ minWidth: 0 }}
+                      >
+                        <MenuItem value="PENDING">Pending</MenuItem>
+                        <MenuItem value="PROCESSED">Refunded</MenuItem>
+                      </TextField>
+                    ) : (
+                      <Chip
+                        size="small"
+                        label={refundStatus === "PROCESSED" ? "Refunded" : "Pending"}
+                        color={refundStatus === "PROCESSED" ? "success" : "warning"}
+                        variant="outlined"
+                        sx={{ justifySelf: "start" }}
+                      />
+                    )}
+                  </Box>
+                </Box>
+              ) : null}
 
               <Chip
                 icon={<PaymentsOutlined />}
-                label={`Payment status: ${resolvedPaymentStatus}`}
-                color={balanceDue <= 0 ? "success" : "warning"}
+                label={`Payment status: ${displayPaymentStatus}`}
+                color={isFullyPaid ? "success" : "warning"}
                 variant="outlined"
                 sx={{ alignSelf: "flex-start", fontWeight: 700 }}
               />
@@ -2206,7 +2330,7 @@ export default function OrderDetailsDrawer({
                 </Box>
               ) : null}
 
-              {canCollectPayment && targetOrderId && balanceDue > 0 && canWrite ? (
+              {canCollectPayment && targetOrderId && balanceDue > 0 && canWrite && !isCancelledOrder ? (
                 <Box sx={{ mt: 0.5, p: 1.5, borderRadius: "10px", border: `1px solid ${theme.palette.divider}` }}>
                   <Typography variant="caption" fontWeight={750}>Collect next installment</Typography>
                   <Stack spacing={1} sx={{ mt: 1 }}>

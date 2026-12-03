@@ -346,7 +346,11 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   const [paymentStatus, setPaymentStatus] = useState("UNPAID");
   const [amountReceived, setAmountReceived] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("0");
+  const [discountDraft, setDiscountDraft] = useState("0");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [siteVisitNoticeCount, setSiteVisitNoticeCount] = useState(0);
+  const [showSiteVisitNotice, setShowSiteVisitNotice] = useState(false);
 
   // Success Confirmation Popup
   const [successDialogOpen, setSuccessDialogOpen] = useState(false);
@@ -354,6 +358,12 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const createdOrders = createdOrderData?.orders ||
     (createdOrderData?._id ? [createdOrderData] : []);
+  const hasSiteVisitOrder =
+    cartItems.some((item) => item.product?.requiresSiteVisit) ||
+    createdOrders.some((order) =>
+      order.requiresSiteVisit ||
+      order.fulfillmentGroups?.some((group) => group.type === "SITE_VISIT"),
+    );
 
   useEffect(() => {
     const warnBeforeUnload = (event) => {
@@ -780,17 +790,9 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     const optionlessSiteVisit = needsSiteVisit && !variantId && !selectedVariant && productConfigured;
     if (!selectedProduct || (!variantId && !optionlessSiteVisit) || !productConfigured) return false;
     if (needsSiteVisit && cartItems.some((item) => !item.product?.requiresSiteVisit)) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
-      });
       return false;
     }
     if (!needsSiteVisit && cartItems.some((item) => item.product?.requiresSiteVisit)) {
-      notify({
-        severity: "error",
-        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
-      });
       return false;
     }
     const scheduleGroupKey = needsSiteVisit ? "SITE_VISIT" : "DELIVERY";
@@ -842,6 +844,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       setPaymentMethod("CASH");
       setAmountReceived("");
       setTransactionRef("");
+      setDiscountAmount("0");
+      setDiscountDraft("0");
       setActiveStep(2);
     }
     return true;
@@ -872,13 +876,24 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     // PAID orders: also need method + positive amount
     (paymentStatus === "UNPAID" || (Boolean(paymentMethod) && Number(amountReceived) > 0));
 
+  const applyDiscount = (value) => {
+    const requestedDiscount = Number(value);
+    if (!Number.isFinite(requestedDiscount) || requestedDiscount < 0) {
+      setDiscountAmount("0");
+      setDiscountDraft("0");
+      return;
+    }
+    const cappedDiscount = Math.min(requestedDiscount, Number(orderTotals.totalAmount || 0));
+    setDiscountAmount(String(cappedDiscount));
+    setDiscountDraft(String(cappedDiscount));
+    if (Number(amountReceived) > Math.max(0, Number(orderTotals.totalAmount || 0) - cappedDiscount)) {
+      setAmountReceived("");
+    }
+  };
+
   // Step 3: Final Order Creation
   const handleFinalOrderSubmit = async () => {
     if (hasStandaloneSiteVisitConflict) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order.",
-      });
       return;
     }
     if (!canPlaceOrder) return;
@@ -923,7 +938,11 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
         })),
         paymentMethod: hasSiteVisitCartItem ? undefined : paymentMethod,
         paymentStatus: hasSiteVisitCartItem ? "UNPAID" : paymentStatus,
-        amountReceived: !hasSiteVisitCartItem && paymentStatus === "PAID" ? Number(amountReceived) || 0 : 0,
+        amountReceived: !hasSiteVisitCartItem && (paymentStatus === "PAID" || paymentStatus === "PARTIAL") ? Number(amountReceived) || 0 : 0,
+        discountAmount:
+          !hasSiteVisitCartItem && (paymentStatus === "PAID" || paymentStatus === "PARTIAL")
+            ? Number(discountAmount) || 0
+            : 0,
         transactionRef:
           !hasSiteVisitCartItem && paymentStatus === "PAID" && transactionRef.trim()
             ? transactionRef.trim()
@@ -933,7 +952,6 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       const result = await createOrderCheckout(orderPayload);
       setCreatedOrderData(result.data || result);
       setSuccessDialogOpen(true);
-      notify({ severity: "success", message: "Separate orders placed successfully!" });
     } catch (err) {
       notify({
         severity: "error",
@@ -950,11 +968,15 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     setActiveStep(0);
     handleClearCustomer();
     setCartItems([]);
+    setSiteVisitNoticeCount(0);
+    setShowSiteVisitNotice(false);
     setSelectedTechnicianId("");
     setPaymentStatus("UNPAID");
     setPaymentMethod("CASH");
     setAmountReceived("");
     setTransactionRef("");
+    setDiscountAmount("0");
+    setDiscountDraft("0");
     setScheduleDetails({
       DELIVERY: { date: todayIstDate(), timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
       SITE_VISIT: { date: todayIstDate(), timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
@@ -971,19 +993,15 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   // ---- Popup product configurator handlers -------------------------------
   const handleSelectProduct = (product) => {
     if (product.requiresSiteVisit && hasRegularCartItem) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
-      });
       return;
     }
     if (hasSiteVisitCartItem && !product.requiresSiteVisit) {
-      notify({
-        severity: "error",
-        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
-      });
       return;
     }
+    const shouldShowSiteVisitNotice =
+      Boolean(product.requiresSiteVisit) && siteVisitNoticeCount < 1;
+    setShowSiteVisitNotice(shouldShowSiteVisitNotice);
+    if (shouldShowSiteVisitNotice) setSiteVisitNoticeCount(1);
     setBookingType(isServiceProduct(product) ? "SERVICE" : "PRODUCT");
     setProductId(idOf(product));
     setVariantId("");
@@ -993,6 +1011,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   };
 
   const handleCloseConfig = () => {
+    setShowSiteVisitNotice(false);
     setProductId("");
     setVariantId("");
     setSelectedVariant(null);
@@ -1032,6 +1051,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       totals={orderTotals}
       onQtyChange={handleCartQuantity}
       onRemove={handleRemoveCartItem}
+      hidePendingPrice
     />
   );
 
@@ -1068,16 +1088,18 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             quoteLoading={false}
             quantity={quantity}
             needsSiteVisit={needsSiteVisit}
+            showSiteVisitNotice={showSiteVisitNotice}
             canAdd={canAddToCart}
             onClose={handleCloseConfig}
             onAdd={() => {
               const replacingOtherProducts =
                 needsSiteVisit && cartItems.some((item) => !item.product?.requiresSiteVisit);
               if (!handleAddToCart()) return;
+              const showSeparateOrderMessage = replacingOtherProducts && showSiteVisitNotice;
               notify({
-                severity: replacingOtherProducts ? "info" : "success",
-                message: replacingOtherProducts
-                  ? "Other products were removed because this product must be processed as a separate order."
+                severity: showSeparateOrderMessage ? "info" : "success",
+                message: showSeparateOrderMessage
+                  ? "This item needs a site visit and will be booked separately."
                   : "Added to cart",
               });
             }}
@@ -1599,26 +1621,13 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
         {/* STEP 2: Shop-style products & inline cart options */}
         {activeStep === 1 && (
           <Stack spacing={3}>
-            {hasSiteVisitCartItem || needsSiteVisit ? (
-              <Alert severity="info">
-                This product requires a site visit and must be processed as a separate order.
-              </Alert>
-            ) : (
-              <Stack spacing={2}>
-                {hasRegularCartItem ? (
-                  <Alert severity="info">
-                    This product requires a site visit and must be processed as a separate order.
-                  </Alert>
-                ) : null}
-                <ProductCatalog
-                  products={selectableProducts}
-                  cartQtyByProduct={cartQtyByProduct}
-                  onSelect={handleSelectProduct}
-                  loading={isLoadingProducts}
-                  siteVisitProductsDisabled={hasRegularCartItem}
-                />
-              </Stack>
-            )}
+            <ProductCatalog
+              products={selectableProducts}
+              cartQtyByProduct={cartQtyByProduct}
+              onSelect={handleSelectProduct}
+              loading={isLoadingProducts}
+              siteVisitProductsDisabled={hasRegularCartItem}
+            />
             <Box sx={{ display: { xs: "block", md: "none" }, p: 2, borderRadius: (t) => `${t.shape.borderRadiusLg}px`, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
               {cartPanel}
             </Box>
@@ -1752,6 +1761,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             paymentStatus={paymentStatus}
             amountReceived={amountReceived}
             transactionRef={transactionRef}
+            discountAmount={discountAmount}
+            discountDraft={discountDraft}
             onMethodChange={(method) => {
               setPaymentMethod(method);
               if (method === "CASH") setTransactionRef("");
@@ -1766,6 +1777,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             }}
             onAmountChange={setAmountReceived}
             onTransactionRefChange={setTransactionRef}
+            onDiscountDraftChange={setDiscountDraft}
+            onApplyDiscount={applyDiscount}
             onEditCustomer={() => setActiveStep(0)}
             onEditItems={() => setActiveStep(1)}
           />
@@ -1829,18 +1842,10 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             variant="h5"
             fontWeight={800}
             color="text.primary"
-            sx={{ marginBottom: theme.spacing(1) }}
+            sx={{ marginBottom: theme.spacing(2.5) }}
           >
             Order Placed Successfully!
           </Typography>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ marginBottom: theme.spacing(3) }}
-          >
-            Separate orders and their schedules have been saved.
-          </Typography>
-
           {/* Summary Box */}
           <Box
             sx={{
@@ -1912,30 +1917,34 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                   );
                 })}
               </Stack>
-              <Divider sx={{ margin: theme.spacing(0.5, 0) }} />
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <Typography variant="subtitle2" fontWeight={800}>
-                  Total Amount
-                </Typography>
-                <Typography
-                  variant="subtitle1"
-                  fontWeight={800}
-                  color={theme.palette.primary.main}
-                >
-                  {formatCurrency(
-                    createdOrders.length
-                      ? createdOrders.reduce((sum, createdOrder) => sum + Number(createdOrder.totalAmount || 0), 0)
-                      : orderTotals.totalAmount,
-                  )}
-                </Typography>
-              </Box>
-              {cartItems.some((item) => item.pricePending) ? (
+              {!hasSiteVisitOrder ? (
+                <>
+                  <Divider sx={{ margin: theme.spacing(0.5, 0) }} />
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Typography variant="subtitle2" fontWeight={800}>
+                      Total Amount
+                    </Typography>
+                    <Typography
+                      variant="subtitle1"
+                      fontWeight={800}
+                      color={theme.palette.primary.main}
+                    >
+                      {formatCurrency(
+                        createdOrders.length
+                          ? createdOrders.reduce((sum, createdOrder) => sum + Number(createdOrder.totalAmount || 0), 0)
+                          : orderTotals.totalAmount,
+                      )}
+                    </Typography>
+                  </Box>
+                </>
+              ) : null}
+              {!hasSiteVisitOrder && cartItems.some((item) => item.pricePending) ? (
                 <Typography variant="caption" color="text.secondary">
                   Site-visit pricing will be confirmed after measurement.
                 </Typography>

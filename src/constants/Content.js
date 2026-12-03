@@ -4,7 +4,7 @@
  */
 
 export const APP = {
-  NAME: "DC Operations",
+  NAME: "Order Management",
   TIMEZONE: "Asia/Kolkata",
   LOCALE: "en-IN",
   CURRENCY: "INR",
