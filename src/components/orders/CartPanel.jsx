@@ -228,27 +228,27 @@ export const CartPanel = ({
           ) : (
             <Stack spacing={0.75}>
               <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
                   Subtotal
                 </Typography>
-                <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                <Typography variant="body2" fontWeight={600} sx={{ fontSize: "0.875rem", fontVariantNumeric: "tabular-nums" }}>
                   {formatCurrency(totals.subtotal)}
                 </Typography>
               </Stack>
               <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
                   GST
                 </Typography>
-                <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
+                <Typography variant="body2" fontWeight={600} sx={{ fontSize: "0.875rem", fontVariantNumeric: "tabular-nums" }}>
                   {formatCurrency(totals.taxAmount)}
                 </Typography>
               </Stack>
               <Divider sx={{ my: 0.5 }} />
               <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-                <Typography fontWeight={700} color="text.primary">
+                <Typography variant="body1" fontWeight={700} color="text.primary" sx={{ fontSize: "1rem" }}>
                   Total
                 </Typography>
-                <Typography variant="h3" color="primary.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                <Typography variant="body1" fontWeight={700} color="primary.main" sx={{ fontSize: "1.125rem", fontVariantNumeric: "tabular-nums" }}>
                   {formatCurrency(totals.totalAmount)}
                 </Typography>
               </Stack>

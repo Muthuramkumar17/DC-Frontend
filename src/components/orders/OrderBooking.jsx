@@ -346,6 +346,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   const [paymentStatus, setPaymentStatus] = useState("UNPAID");
   const [amountReceived, setAmountReceived] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("0");
+  const [discountDraft, setDiscountDraft] = useState("0");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Success Confirmation Popup
@@ -780,17 +782,9 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     const optionlessSiteVisit = needsSiteVisit && !variantId && !selectedVariant && productConfigured;
     if (!selectedProduct || (!variantId && !optionlessSiteVisit) || !productConfigured) return false;
     if (needsSiteVisit && cartItems.some((item) => !item.product?.requiresSiteVisit)) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
-      });
       return false;
     }
     if (!needsSiteVisit && cartItems.some((item) => item.product?.requiresSiteVisit)) {
-      notify({
-        severity: "error",
-        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
-      });
       return false;
     }
     const scheduleGroupKey = needsSiteVisit ? "SITE_VISIT" : "DELIVERY";
@@ -842,6 +836,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
       setPaymentMethod("CASH");
       setAmountReceived("");
       setTransactionRef("");
+      setDiscountAmount("0");
+      setDiscountDraft("0");
       setActiveStep(2);
     }
     return true;
@@ -872,13 +868,24 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     // PAID orders: also need method + positive amount
     (paymentStatus === "UNPAID" || (Boolean(paymentMethod) && Number(amountReceived) > 0));
 
+  const applyDiscount = (value) => {
+    const requestedDiscount = Number(value);
+    if (!Number.isFinite(requestedDiscount) || requestedDiscount < 0) {
+      setDiscountAmount("0");
+      setDiscountDraft("0");
+      return;
+    }
+    const cappedDiscount = Math.min(requestedDiscount, Number(orderTotals.totalAmount || 0));
+    setDiscountAmount(String(cappedDiscount));
+    setDiscountDraft(String(cappedDiscount));
+    if (Number(amountReceived) > Math.max(0, Number(orderTotals.totalAmount || 0) - cappedDiscount)) {
+      setAmountReceived("");
+    }
+  };
+
   // Step 3: Final Order Creation
   const handleFinalOrderSubmit = async () => {
     if (hasStandaloneSiteVisitConflict) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order.",
-      });
       return;
     }
     if (!canPlaceOrder) return;
@@ -923,7 +930,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
         })),
         paymentMethod: hasSiteVisitCartItem ? undefined : paymentMethod,
         paymentStatus: hasSiteVisitCartItem ? "UNPAID" : paymentStatus,
-        amountReceived: !hasSiteVisitCartItem && paymentStatus === "PAID" ? Number(amountReceived) || 0 : 0,
+        amountReceived: !hasSiteVisitCartItem && (paymentStatus === "PAID" || paymentStatus === "PARTIAL") ? Number(amountReceived) || 0 : 0,
+        discountAmount: !hasSiteVisitCartItem && paymentStatus === "PAID" ? Number(discountAmount) || 0 : 0,
         transactionRef:
           !hasSiteVisitCartItem && paymentStatus === "PAID" && transactionRef.trim()
             ? transactionRef.trim()
@@ -955,6 +963,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
     setPaymentMethod("CASH");
     setAmountReceived("");
     setTransactionRef("");
+    setDiscountAmount("0");
+    setDiscountDraft("0");
     setScheduleDetails({
       DELIVERY: { date: todayIstDate(), timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
       SITE_VISIT: { date: todayIstDate(), timeSlotId: "", slotKey: "", startTime: "", endTime: "", preferredStartTime: "" },
@@ -971,17 +981,9 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
   // ---- Popup product configurator handlers -------------------------------
   const handleSelectProduct = (product) => {
     if (product.requiresSiteVisit && hasRegularCartItem) {
-      notify({
-        severity: "error",
-        message: "This product requires a site visit and must be processed as a separate order. Remove the other products first.",
-      });
       return;
     }
     if (hasSiteVisitCartItem && !product.requiresSiteVisit) {
-      notify({
-        severity: "error",
-        message: "A site-visit product must be processed as a separate order. Remove it before adding another product.",
-      });
       return;
     }
     setBookingType(isServiceProduct(product) ? "SERVICE" : "PRODUCT");
@@ -1599,26 +1601,13 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
         {/* STEP 2: Shop-style products & inline cart options */}
         {activeStep === 1 && (
           <Stack spacing={3}>
-            {hasSiteVisitCartItem || needsSiteVisit ? (
-              <Alert severity="info">
-                This product requires a site visit and must be processed as a separate order.
-              </Alert>
-            ) : (
-              <Stack spacing={2}>
-                {hasRegularCartItem ? (
-                  <Alert severity="info">
-                    This product requires a site visit and must be processed as a separate order.
-                  </Alert>
-                ) : null}
-                <ProductCatalog
-                  products={selectableProducts}
-                  cartQtyByProduct={cartQtyByProduct}
-                  onSelect={handleSelectProduct}
-                  loading={isLoadingProducts}
-                  siteVisitProductsDisabled={hasRegularCartItem}
-                />
-              </Stack>
-            )}
+            <ProductCatalog
+              products={selectableProducts}
+              cartQtyByProduct={cartQtyByProduct}
+              onSelect={handleSelectProduct}
+              loading={isLoadingProducts}
+              siteVisitProductsDisabled={hasRegularCartItem}
+            />
             <Box sx={{ display: { xs: "block", md: "none" }, p: 2, borderRadius: (t) => `${t.shape.borderRadiusLg}px`, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
               {cartPanel}
             </Box>
@@ -1752,6 +1741,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             paymentStatus={paymentStatus}
             amountReceived={amountReceived}
             transactionRef={transactionRef}
+            discountAmount={discountAmount}
+            discountDraft={discountDraft}
             onMethodChange={(method) => {
               setPaymentMethod(method);
               if (method === "CASH") setTransactionRef("");
@@ -1766,6 +1757,8 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
             }}
             onAmountChange={setAmountReceived}
             onTransactionRefChange={setTransactionRef}
+            onDiscountDraftChange={setDiscountDraft}
+            onApplyDiscount={applyDiscount}
             onEditCustomer={() => setActiveStep(0)}
             onEditItems={() => setActiveStep(1)}
           />

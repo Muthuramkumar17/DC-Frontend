@@ -196,10 +196,14 @@ export const ReviewStep = ({
   paymentMethod,
   amountReceived,
   transactionRef,
+  discountAmount = 0,
+  discountDraft = "0",
   onStatusChange,
   onMethodChange,
   onAmountChange,
   onTransactionRefChange,
+  onDiscountDraftChange,
+  onApplyDiscount,
   onEditCustomer,
   onEditItems,
   scheduleSection,
@@ -211,6 +215,7 @@ export const ReviewStep = ({
     .filter(Boolean)
     .join(", ");
   const isSiteVisitOrder = items.some((item) => item.product?.requiresSiteVisit);
+  const payableTotal = Math.max(0, Number(totals.totalAmount || 0) - Number(discountAmount || 0));
 
   // Payment is "complete" once all required details are filled:
   // - UNPAID → always complete (no extra info needed)
@@ -336,7 +341,7 @@ export const ReviewStep = ({
         <Box
           role="radiogroup"
           aria-label="Payment timing"
-          sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, mb: 2.5 }}
+          sx={{ display: "grid", gap: 1.25, gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" }, mb: 2.5 }}
         >
           <ChoiceTile
             selected={paymentStatus === "UNPAID"}
@@ -346,7 +351,7 @@ export const ReviewStep = ({
               <HourglassTopRounded sx={{ fontSize: 20, color: paymentStatus === "UNPAID" ? "primary.main" : "text.secondary" }} />
               <Typography fontWeight={700}>Pay later</Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ display: "none" }}>
               Collect on delivery — outstanding balance recorded
             </Typography>
           </ChoiceTile>
@@ -359,7 +364,7 @@ export const ReviewStep = ({
               <PaymentsOutlined sx={{ fontSize: 20, color: paymentStatus === "PARTIAL" ? "primary.main" : "text.secondary" }} />
               <Typography fontWeight={700}>Partial payment</Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ display: "none" }}>
               Record an advance and collect the balance in installments
             </Typography>
           </ChoiceTile>
@@ -370,9 +375,9 @@ export const ReviewStep = ({
           >
             <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
               <CheckCircleRounded sx={{ fontSize: 20, color: paymentStatus === "PAID" ? "primary.main" : "text.secondary" }} />
-              <Typography fontWeight={700}>Paid in advance</Typography>
+              <Typography fontWeight={700}>Pay now</Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ display: "none" }}>
               Payment already received — record method & amount
             </Typography>
           </ChoiceTile>
@@ -413,9 +418,34 @@ export const ReviewStep = ({
               sx={{
                 display: "grid",
                 gap: 2,
-                gridTemplateColumns: paymentMethod === "CASH" ? "1fr" : { xs: "1fr", sm: "1fr 1fr" },
+                gridTemplateColumns: { xs: "1fr", sm: paymentStatus === "PAID" ? "1fr 1fr" : "1fr" },
               }}
             >
+              {paymentStatus === "PAID" ? (
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) auto" }, gap: 1, alignItems: "start" }}>
+                  <TextField
+                    label="Discount"
+                    type="number"
+                    value={discountDraft}
+                    onChange={(e) => onDiscountDraftChange(e.target.value)}
+                    size="small"
+                    inputProps={{ min: 0, max: totals.totalAmount, step: "0.01" }}
+                  />
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => onApplyDiscount(discountDraft)}
+                    sx={{ minHeight: 40, whiteSpace: "nowrap" }}
+                  >
+                    Apply discount / round-off
+                  </Button>
+                  {Number(discountAmount) > 0 ? (
+                    <Typography variant="caption" color="success.main" sx={{ gridColumn: "1 / -1" }}>
+                      Payable after discount: {formatCurrency(payableTotal)}
+                    </Typography>
+                  ) : null}
+                </Box>
+              ) : null}
               <TextField
                 label="Amount received (₹)"
                 type="number"
@@ -425,8 +455,8 @@ export const ReviewStep = ({
                 required
                 inputProps={{ min: 0, step: "0.01" }}
                 helperText={
-                  Number(amountReceived) > 0 && Number(amountReceived) < totals.totalAmount
-                    ? `Remaining balance: ${formatCurrency(totals.totalAmount - Number(amountReceived))}`
+                  Number(amountReceived) > 0 && Number(amountReceived) < payableTotal
+                    ? `Remaining balance: ${formatCurrency(payableTotal - Number(amountReceived))}`
                     : " "
                 }
                 sx={{ "& .MuiFormHelperText-root": { color: "warning.main" } }}

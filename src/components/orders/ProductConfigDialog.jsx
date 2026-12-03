@@ -15,7 +15,6 @@ import Fade from "@mui/material/Fade";
 import { alpha, useTheme } from "@mui/material/styles";
 import Close from "@mui/icons-material/Close";
 import AddShoppingCartOutlined from "@mui/icons-material/AddShoppingCartOutlined";
-import ConstructionOutlined from "@mui/icons-material/ConstructionOutlined";
 import { formatCurrency } from "../../utils/format.js";
 import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 
@@ -148,29 +147,6 @@ export const ProductConfigDialog = ({
               "&::-webkit-scrollbar-thumb": { bgcolor: "divider", borderRadius: "3px" },
             }}
           >
-            {needsSiteVisit && (
-              <Box
-                sx={{
-                  mb: 1.75,
-                  p: 1.25,
-                  borderRadius: "8px",
-                  bgcolor: (t) => alpha(t.palette.info.main, 0.08),
-                  border: "1px solid",
-                  borderColor: (t) => alpha(t.palette.info.main, 0.2),
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1,
-                  fontSize: "12px",
-                  color: "text.primary",
-                }}
-              >
-                <ConstructionOutlined sx={{ fontSize: 16, color: "info.main" }} />
-                <Typography variant="caption" fontWeight={600}>
-                  This product requires a site visit and must be processed as a separate order.
-                </Typography>
-              </Box>
-            )}
-
             {children}
           </Box>
 
