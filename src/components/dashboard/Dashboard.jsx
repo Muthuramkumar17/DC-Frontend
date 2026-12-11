@@ -12,7 +12,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -387,11 +387,7 @@ export const Dashboard = () => {
           gap: { xs: 1.5, sm: 2 },
         }}
       >
-        {isLoading ? (
-          [0, 1, 2, 3].map((index) => (
-            <Skeleton key={index} variant="rounded" height={128} sx={{ borderRadius: (t) => `${t.shape.borderRadiusLg}px` }} />
-          ))
-        ) : (
+        {isLoading && !data ? <LinearProgress /> : (
           <>
             <KpiTile
               label="Today's Orders"
@@ -454,11 +450,7 @@ export const Dashboard = () => {
           </Button>
         </Stack>
 
-        {isLoading ? (
-          <Stack gap={1}>
-            {[0, 1, 2].map((index) => <Skeleton key={index} variant="rounded" height={64} />)}
-          </Stack>
-        ) : !rows.length ? (
+        {isLoading && !rows.length ? <LinearProgress /> : !rows.length ? (
           <EmptyState
             message={DASHBOARD.FLOW_EMPTY || "No orders booked today yet."}
             actionLabel={showDashboardOrderShortcuts ? "Book New Order" : undefined}

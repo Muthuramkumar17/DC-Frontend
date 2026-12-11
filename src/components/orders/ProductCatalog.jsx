@@ -7,7 +7,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import InputBase from "@mui/material/InputBase";
@@ -78,9 +78,7 @@ const ProductGroup = ({
           gap: 2.25,
           gridTemplateColumns: { xs: "repeat(1, 1fr)", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
         }}>
-          {Array.from({ length: 3 }, (_, index) => (
-            <Skeleton key={index} variant="rounded" sx={{ aspectRatio: "4 / 4.2", borderRadius: "16px" }} />
-          ))}
+          <LinearProgress sx={{ gridColumn: "1 / -1" }} />
         </Box>
       ) : products.length ? (
         <Box

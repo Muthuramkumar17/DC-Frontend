@@ -4,7 +4,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -247,19 +247,7 @@ const ProductVariants = ({ productId }) => {
       />
       {loading ? (
         <>
-          <Paper sx={{ p: { xs: 2, sm: 3 } }}>
-            <Stack spacing={2}>
-              <Skeleton variant="text" width="32%" height={32} />
-              <Skeleton variant="text" width="68%" />
-              <Skeleton variant="rounded" height={40} />
-              <Skeleton variant="rounded" height={40} />
-              <Skeleton variant="rounded" height={40} />
-            </Stack>
-          </Paper>
-          <Stack spacing={1.5}>
-            <Skeleton variant="text" width="28%" height={32} />
-            {[0, 1, 2].map((index) => <Skeleton key={index} variant="rounded" height={104} />)}
-          </Stack>
+          <Paper sx={{ p: { xs: 2, sm: 3 } }}><LinearProgress /></Paper>
         </>
       ) : null}
       {loadError ? <Alert severity="error">{loadError}<Button onClick={load}>Retry</Button></Alert> : null}

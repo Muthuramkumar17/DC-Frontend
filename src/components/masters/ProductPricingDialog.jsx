@@ -6,7 +6,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import MenuItem from "@mui/material/MenuItem";
-import Skeleton from "@mui/material/Skeleton";
+import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { getCatalogOptions, listMaster, listProductPricing } from "../../services/api.js";
@@ -146,7 +146,7 @@ const ProductPricingDialog = ({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {error ? <Alert severity="error">{error}</Alert> : null}
-          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
+          {loading ? <CircularProgress size={20} /> : <TextField
             select
             required
             label="Product"
@@ -162,7 +162,7 @@ const ProductPricingDialog = ({
             ))}
           </TextField>}
 
-          {loading ? [0, 1].map((index) => <Skeleton key={`attribute-loading-${index}`} variant="rounded" height={56} />) : attributes.map((attribute) => (
+          {loading ? <CircularProgress size={20} /> : attributes.map((attribute) => (
             <TextField
               key={idOf(attribute)}
               select
@@ -202,7 +202,7 @@ const ProductPricingDialog = ({
             </Alert>
           ) : null}
 
-          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
+          {loading ? <CircularProgress size={20} /> : <TextField
             select
             label="Tax"
             value={taxId}
@@ -217,7 +217,7 @@ const ProductPricingDialog = ({
             ))}
           </TextField>}
 
-          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
+          {loading ? <CircularProgress size={20} /> : <TextField
             required
             type="number"
             label="Price"

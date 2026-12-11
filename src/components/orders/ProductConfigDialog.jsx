@@ -11,7 +11,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Divider from "@mui/material/Divider";
-import Skeleton from "@mui/material/Skeleton";
+import CircularProgress from "@mui/material/CircularProgress";
 import Fade from "@mui/material/Fade";
 import { alpha, useTheme } from "@mui/material/styles";
 import Close from "@mui/icons-material/Close";
@@ -179,7 +179,7 @@ export const ProductConfigDialog = ({
                       : "Select all options"}
                   </Typography>
                   {quoteLoading ? (
-                    <Skeleton width={80} height={28} />
+                    <CircularProgress size={20} />
                   ) : (
                     <Typography
                       variant="h5"

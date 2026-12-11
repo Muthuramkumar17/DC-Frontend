@@ -12,7 +12,7 @@ import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -399,16 +399,7 @@ export const Customers = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {isLoading ? Array.from({ length: 5 }, (_, index) => (
-                  <TableRow key={`loading-${index}`}>
-                    <TableCell><Skeleton variant="text" width="65%" /></TableCell>
-                    <TableCell><Skeleton variant="text" width="58%" /></TableCell>
-                    <TableCell><Skeleton variant="text" width="78%" /></TableCell>
-                    <TableCell><Skeleton variant="text" width="60%" /></TableCell>
-                    <TableCell><Skeleton variant="text" width="48%" /></TableCell>
-                    <TableCell align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell>
-                  </TableRow>
-                )) : rows.map((row) => (
+                {rows.map((row) => (
                   <TableRow
                     key={row._id}
                     hover
@@ -540,6 +531,7 @@ export const Customers = () => {
                 ))}
               </TableBody>
             </Table>
+            {isLoading ? <LinearProgress /> : null}
           </DesktopTable>
 
           {/* Pagination */}
@@ -563,18 +555,7 @@ export const Customers = () => {
       {/* ── Mobile card list ── */}
       {isLoading || rows.length > 0 ? (
         <MobileCardList>
-          {isLoading ? Array.from({ length: 3 }, (_, index) => (
-            <MobileCard key={`loading-${index}`} elevation={0}>
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Skeleton variant="circular" width={40} height={40} />
-                <Box sx={{ flex: 1 }}>
-                  <Skeleton variant="text" width="54%" />
-                  <Skeleton variant="text" width="72%" />
-                  <Skeleton variant="text" width="42%" />
-                </Box>
-              </Stack>
-            </MobileCard>
-          )) : rows.map((row) => (
+          {rows.map((row) => (
             <MobileCard
               key={row._id}
               elevation={0}

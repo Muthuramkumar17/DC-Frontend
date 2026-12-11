@@ -7,6 +7,7 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
+import LinearProgress from "@mui/material/LinearProgress";
 import { COMMON, VISIT_TYPES, VISITS } from "../../constants/Content.js";
 import {
   cancelVisit,
@@ -25,7 +26,6 @@ import { useNotifier } from "../../context/NotifierContext.jsx";
 import { formatDateTime, humanize, todayIstDate } from "../../utils/format.js";
 import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
-import Skeleton from "@mui/material/Skeleton";
 import EmptyState from "../common/EmptyState.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import FormDialog from "../common/FormDialog.jsx";
@@ -274,13 +274,7 @@ export const MyVisits = ({ history = false }) => {
       <PageHeader title={history ? "Visit history" : VISITS.MY_TITLE} />
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
       {!isLoading && !(data || []).length ? <EmptyState message={history ? "No completed visits are available yet." : "No visits are assigned to you today."} /> : null}
-      {isLoading ? [0, 1, 2].map((index) => (
-        <VisitCard key={`loading-${index}`} elevation={1}>
-          <Skeleton variant="text" width="32%" />
-          <Skeleton variant="text" width="62%" />
-          <Skeleton variant="text" width="45%" />
-        </VisitCard>
-      )) : null}
+      {isLoading && !(data || []).length ? <LinearProgress sx={{ mb: 2 }} /> : null}
       {(data || []).map((visit) => (
         <VisitCard key={visit._id} elevation={1}>
           <FlagChipWrap>

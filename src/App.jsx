@@ -1,24 +1,26 @@
+import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { ROUTES } from "./constants/routes.js";
 import { getMasterPermissionModule, PERMISSION, PERMISSION_MODULE } from "./constants/permissions.js";
 import ProtectedRoute, { HomeRedirect } from "./components/layout/ProtectedRoute.jsx";
 import AppLayout from "./components/layout/AppLayout.jsx";
 import PermissionRoute from "./components/layout/PermissionRoute.jsx";
-import Login from "./pages/Login.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
-import Order from "./pages/Order.jsx";
-import Invoices from "./pages/Invoices.jsx";
-import Reports from "./pages/Reports.jsx";
-import Visits from "./pages/Visits.jsx";
-import Customers from "./pages/Customers.jsx";
-import Technicians from "./pages/Technicians.jsx";
-import Users from "./pages/Users.jsx";
-import Audit from "./pages/Audit.jsx";
-import Masters from "./components/masters/Masters.jsx";
-import ProductVariants from "./pages/ProductVariants.jsx";
+const Login = lazy(() => import("./pages/Login.jsx"));
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const Order = lazy(() => import("./pages/Order.jsx"));
+const Invoices = lazy(() => import("./pages/Invoices.jsx"));
+const Reports = lazy(() => import("./pages/Reports.jsx"));
+const Visits = lazy(() => import("./pages/Visits.jsx"));
+const Customers = lazy(() => import("./pages/Customers.jsx"));
+const Technicians = lazy(() => import("./pages/Technicians.jsx"));
+const Users = lazy(() => import("./pages/Users.jsx"));
+const Audit = lazy(() => import("./pages/Audit.jsx"));
+const Masters = lazy(() => import("./components/masters/Masters.jsx"));
+const ProductVariants = lazy(() => import("./pages/ProductVariants.jsx"));
 
 const App = () => (
-  <Routes>
+  <Suspense fallback={null}>
+    <Routes>
     <Route path={ROUTES.LOGIN} element={<Login />} />
     <Route path={ROUTES.ADMIN_LOGIN} element={<Login />} />
     <Route path={ROUTES.STAFF_LOGIN} element={<Login />} />
@@ -77,7 +79,8 @@ const App = () => (
 
     <Route path="/" element={<Navigate to={ROUTES.LOGIN} replace />} />
     <Route path="*" element={<Navigate to={ROUTES.LOGIN} replace />} />
-  </Routes>
+    </Routes>
+  </Suspense>
 );
 
 export default App;

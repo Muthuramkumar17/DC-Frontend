@@ -16,7 +16,6 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import Stack from "@mui/material/Stack";
-import Skeleton from "@mui/material/Skeleton";
 import MoreVert from "@mui/icons-material/MoreVert";
 import { COMMON } from "../../constants/Content.js";
 import { formatCurrency, formatDate, formatDateTime, formatTime, getByPath, humanize } from "../../utils/format.js";
@@ -149,8 +148,6 @@ export const DataTable = ({
   const page = (meta?.page || 1) - 1;
   const limit = meta?.limit || 20;
   const total = meta?.total || rows.length;
-  const skeletonRows = Array.from({ length: 5 });
-
   return (
     <>
       <TablePaper elevation={1}>
@@ -165,18 +162,7 @@ export const DataTable = ({
               </TableRow>
             </TableHead>
             <TableBody>
-              {loading ? skeletonRows.map((_, rowIndex) => (
-                <TableRow key={`loading-${rowIndex}`}>
-                  {columns.map((column) => (
-                    <TableCell key={column.key} width={column.width} align={column.align || "center"}>
-                      <Skeleton variant="text" width={column.serial ? 28 : "72%"} />
-                    </TableCell>
-                  ))}
-                  {actions?.length ? (
-                    <TableCell width={112} align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell>
-                  ) : null}
-                </TableRow>
-              )) : rows.map((row, rowIndex) => (
+              {rows.map((row, rowIndex) => (
                 <TableRow key={row._id || row.id} hover onClick={() => onRowClick?.(row)}>
                   {columns.map((column) => (
                     <TableCell
@@ -202,12 +188,7 @@ export const DataTable = ({
             </TableBody>
           </Table>
         </DesktopTable>
-        {loading ? (
-          <Box sx={{ display: "flex", justifyContent: "flex-end", p: 1.5 }}>
-            <Skeleton variant="rounded" width={180} height={32} />
-          </Box>
-        ) : (
-          <TablePagination
+        <TablePagination
             component="div"
             count={total}
             page={page}
@@ -215,19 +196,10 @@ export const DataTable = ({
             onPageChange={(_e, next) => onPageChange?.(next + 1, limit)}
             onRowsPerPageChange={(event) => onPageChange?.(1, Number(event.target.value))}
             rowsPerPageOptions={[10, 20, 50]}
-          />
-        )}
+        />
       </TablePaper>
       <MobileCardList>
-        {loading ? skeletonRows.map((_, rowIndex) => (
-          <MobileCard key={`loading-${rowIndex}`} elevation={1}>
-            <Stack spacing={1}>
-              <Skeleton variant="text" width="62%" />
-              <Skeleton variant="text" width="82%" />
-              <Skeleton variant="text" width="48%" />
-            </Stack>
-          </MobileCard>
-        )) : rows.map((row, rowIndex) => (
+        {rows.map((row, rowIndex) => (
           <MobileCard key={row._id || row.id} elevation={1} onClick={() => onRowClick?.(row)}>
             <Stack>
               {columns.slice(0, 4).map((column) => (

@@ -319,7 +319,6 @@ export const getComponents = (palette, shape, typography) => {
       },
     },
     MuiAvatar: { styleOverrides: { root: { fontWeight: 700, fontFamily: typography.button.fontFamily } } },
-    MuiSkeleton: { defaultProps: { animation: "wave" }, styleOverrides: { root: { backgroundColor: palette.tint.neutral } } },
   };
 };
 

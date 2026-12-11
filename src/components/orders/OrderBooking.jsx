@@ -14,7 +14,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
-import Skeleton from "@mui/material/Skeleton";
+import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -1108,7 +1108,7 @@ export const OrderBooking = ({ onOrderCompleted, onCancel }) => {
                           </LineTextField>
 
                           {techniciansLoading ? (
-                            <Skeleton variant="text" width={180} />
+                            <CircularProgress size={18} />
                           ) : null}
                           {technicianLoadError ? (
                             <Alert severity="error" variant="outlined" sx={{ mt: 1 }}>

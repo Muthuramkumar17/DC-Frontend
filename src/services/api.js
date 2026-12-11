@@ -179,8 +179,8 @@ export const getQuote = async (payload) => {
   const quantity = Number(payload.quantity || 1);
   const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
   const subtotal = roundMoney(unitPrice * quantity);
-  const cgstRate = Number(tax?.cgstRate || 0);
-  const sgstRate = Number(tax?.sgstRate || 0);
+  const cgstRate = Number(tax?.cgstRate ?? 9);
+  const sgstRate = Number(tax?.sgstRate ?? 9);
   const taxAmount = roundMoney(subtotal * (cgstRate + sgstRate) / 100);
   return {
     data: {

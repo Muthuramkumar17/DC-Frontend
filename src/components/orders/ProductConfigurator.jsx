@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Alert from "@mui/material/Alert";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Box from "@mui/material/Box";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
@@ -187,7 +187,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
             <QuantityStepper value={quantity} onChange={onQuantityChange} size={40} />
           </Stack>
         ) : null}
-        {loading ? <Skeleton variant="rounded" height={56} /> : null}
+        {loading ? <LinearProgress /> : null}
         {loadError ? <Alert severity="error">{loadError}</Alert> : null}
         {!loading && !loadError && product && hasNoOptions ? (
           <Alert
@@ -219,9 +219,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
       ) : null}
       {loading ? (
         <>
-          <Skeleton variant="text" width="38%" sx={{ gridColumn: "1 / -1" }} />
-          <Skeleton variant="rounded" height={52} />
-          <Skeleton variant="rounded" height={52} />
+          <LinearProgress sx={{ gridColumn: "1 / -1" }} />
         </>
       ) : null}
       {loadError ? <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>{loadError}</Alert> : null}

@@ -14,6 +14,8 @@ export const useApi = (fetcher, deps = []) => {
 
   const reload = useCallback(async () => {
     const currentRequestId = ++requestId.current;
+    // Keep existing data visible during refreshes. This prevents expensive table
+    // trees from being torn down and recreated on every filter/page change.
     setIsLoading(true);
     setError(null);
     try {

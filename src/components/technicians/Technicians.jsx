@@ -9,7 +9,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Switch from "@mui/material/Switch";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import { COMMON, CONFIRM, TECHNICIANS } from "../../constants/Content.js";
 import {
   createTechnician,
@@ -352,9 +352,7 @@ export const TechnicianAvailability = () => {
       {query.error ? <ErrorPanel error={query.error} onRetry={query.reload} /> : null}
       {query.isLoading ? (
         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-          <Skeleton variant="text" width="36%" height={40} />
-          <Skeleton variant="text" width="64%" />
-          <Skeleton variant="rounded" width={140} height={36} sx={{ mt: 2 }} />
+          <LinearProgress />
         </Box>
       ) : null}
       {!query.isLoading && query.data ? (

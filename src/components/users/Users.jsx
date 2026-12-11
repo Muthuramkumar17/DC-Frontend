@@ -24,7 +24,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SearchIcon from "@mui/icons-material/Search";
 import PeopleAltOutlinedIcon from "@mui/icons-material/PeopleAltOutlined";
 import InputAdornment from "@mui/material/InputAdornment";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import { COMMON, CONFIRM, USERS } from "../../constants/Content.js";
 import { createUser, listUsers, removeUser, updateUser } from "../../services/api.js";
 import { useApi } from "../../hooks/useApi.js";
@@ -145,15 +145,7 @@ const Users = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {isLoading ? Array.from({ length: 5 }, (_, index) => (
-                <TableRow key={`loading-${index}`}>
-                  <TableCell><Skeleton variant="text" width="58%" /></TableCell>
-                  <TableCell><Skeleton variant="text" width="75%" /></TableCell>
-                  <TableCell><Skeleton variant="rounded" width={68} height={24} /></TableCell>
-                  <TableCell><Skeleton variant="rounded" width={66} height={24} /></TableCell>
-                  {(canUpdateUsers || canDelete) ? <TableCell align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell> : null}
-                </TableRow>
-              )) : rows.map((row) => (
+              {rows.map((row) => (
                 <TableRow key={row._id} hover>
                   <TableCell>
                     <Stack direction="row" alignItems="center" gap={1.5}>
@@ -218,6 +210,7 @@ const Users = () => {
               ))}
             </TableBody>
           </Table>
+          {isLoading ? <LinearProgress /> : null}
           {/* Pagination info */}
           {meta ? (
             <Box sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: "divider" }}>

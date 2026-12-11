@@ -148,9 +148,6 @@ const SideNav = ({
                 if (item.id === "account") {
                   onAccount(event);
                 } else {
-                  if (!isMobile && isCollapsed && ["taxes", "order-calendar"].includes(item.id)) {
-                    onToggle();
-                  }
                   navigate(itemPath);
                 }
                 if (isMobile) onClose();
@@ -216,21 +213,23 @@ const SideNav = ({
           transition: "min-height 220ms ease, padding 220ms ease",
         }}
       >
-        <Box
-          component="img"
-          src={isDark ? jollyDarkLogo : jollyLightLogo}
-          alt="Jolly Home Needs"
-          sx={{
-            width: isCollapsed && !isMobile ? 46 : 184,
-            height: isCollapsed && !isMobile ? 32 : 52,
-            maxWidth: isCollapsed && !isMobile ? "100%" : "calc(100% - 56px)",
-            objectFit: "contain",
-            objectPosition: "center",
-            ...(isCollapsed && !isMobile
-              ? { position: "static", transform: "none", flexShrink: 0 }
-              : { position: "absolute", left: "50%", transform: "translateX(-50%)" }),
-          }}
-        />
+        {!(isCollapsed && !isMobile) ? (
+          <Box
+            component="img"
+            src={isDark ? jollyDarkLogo : jollyLightLogo}
+            alt="Jolly Home Needs"
+            sx={{
+              width: 184,
+              height: 52,
+              maxWidth: "calc(100% - 56px)",
+              objectFit: "contain",
+              objectPosition: "center",
+              position: "absolute",
+              left: "50%",
+              transform: "translateX(-50%)",
+            }}
+          />
+        ) : null}
         {!isMobile ? (
           <IconButton
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}

@@ -8,7 +8,7 @@
 import { useRef } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Typography from "@mui/material/Typography";
 import Tooltip from "@mui/material/Tooltip";
 import { alpha, useTheme } from "@mui/material/styles";
@@ -371,9 +371,7 @@ export const SchedulePicker = ({
             gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(180px, 1fr))" },
             gap: 1.25,
           }}>
-            {[0, 1, 2, 3].map((index) => (
-              <Skeleton key={index} variant="rounded" height={48} sx={{ borderRadius: "10px" }} />
-            ))}
+            <LinearProgress sx={{ gridColumn: "1 / -1" }} />
           </Box>
         ) : error ? (
           <Typography variant="body2" color="error.main" sx={{ py: 1 }}>

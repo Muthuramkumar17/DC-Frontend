@@ -24,7 +24,7 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Popover from "@mui/material/Popover";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -991,15 +991,7 @@ export const Orders = ({ onNavigateNew }) => {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {isLoading ? Array.from({ length: 5 }, (_, index) => (
-                      <TableRow key={`loading-${index}`}>
-                        {[0, 1, 2, 3, 4].map((cell) => (
-                          <TableCell key={cell}><Skeleton variant="text" width={`${58 + cell * 5}%`} /></TableCell>
-                        ))}
-                        {canReadPayments ? <TableCell align="right"><Skeleton variant="text" width="55%" /></TableCell> : null}
-                        <TableCell align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell>
-                      </TableRow>
-                    )) : paginatedOrders.map((row) => {
+                    {paginatedOrders.map((row) => {
                       const visual = getProductVisual(row._productName, theme, row._resolvedItems[0]?.imageUrl);
                       const ProductIcon = visual.Icon;
                       const customerName = row._resolvedCustomer?.fullName || "Customer";
@@ -1265,6 +1257,7 @@ export const Orders = ({ onNavigateNew }) => {
                     })}
                   </TableBody>
                 </Table>
+                {isLoading ? <LinearProgress /> : null}
               </TableContainer>
 
               <TablePagination
@@ -1283,13 +1276,7 @@ export const Orders = ({ onNavigateNew }) => {
 
             {/* Mobile Card List */}
             <Stack spacing={1.5} sx={{ display: { xs: "flex", md: "none" } }}>
-              {isLoading ? Array.from({ length: 3 }, (_, index) => (
-                <Paper key={`loading-${index}`} elevation={0} sx={{ p: 2, borderRadius: "14px", border: 1, borderColor: "divider" }}>
-                  <Skeleton variant="text" width="65%" />
-                  <Skeleton variant="text" width="42%" />
-                  <Skeleton variant="text" width="78%" />
-                </Paper>
-              )) : paginatedOrders.map((row) => (
+              {paginatedOrders.map((row) => (
                 <Paper
                   key={row._id}
                   elevation={0}
@@ -1536,7 +1523,7 @@ export const Orders = ({ onNavigateNew }) => {
           </IconButton>
         </DialogTitle>
         <DialogContent dividers sx={{ p: { xs: 1, sm: 2 }, bgcolor: "grey.100" }}>
-          {slipLoading ? <Skeleton variant="rounded" height={280} /> : null}
+          {slipLoading ? <LinearProgress sx={{ mb: 2 }} /> : null}
           {slipError ? <Alert severity="error">{slipError}</Alert> : null}
           {slipDetail ? (
             <Box id="acknowledgement-print-area">

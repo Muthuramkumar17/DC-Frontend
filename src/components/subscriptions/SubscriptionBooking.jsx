@@ -9,7 +9,7 @@ import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
-import Skeleton from "@mui/material/Skeleton";
+import LinearProgress from "@mui/material/LinearProgress";
 import { COMMON, ORDERS, SUBSCRIPTIONS } from "../../constants/Content.js";
 import { ROUTES } from "../../constants/routes.js";
 import {
@@ -212,8 +212,7 @@ export const SubscriptionBooking = ({ embedded = false }) => {
       ) : null}
       {isLoadingDependencies ? (
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 360px" }, gap: 2 }}>
-          <Skeleton variant="rounded" height={180} />
-          <Skeleton variant="rounded" height={180} />
+          <LinearProgress />
         </Box>
       ) : null}
       {!isLoadingDependencies && !dependencyError && !customers.length ? <Alert severity="warning">No customers configured. Create a customer before creating a subscription.</Alert> : null}
