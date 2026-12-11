@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { APP } from "../constants/Content.js";
 import { getMe, login as loginRequest, setUnauthorizedHandler } from "../services/api.js";
-import { getRoleLoginRoute } from "../constants/routes.js";
+import { getPermissionHomeRoute } from "../constants/routes.js";
 
 
 const AuthContext = createContext(null);
@@ -16,11 +16,10 @@ export const AuthProvider = ({ children }) => {
   const [isReady, setIsReady] = useState(false);
 
   const logout = useCallback(() => {
-    const loginRoute = getRoleLoginRoute(user?.roleId?.roleName);
     localStorage.removeItem(APP.TOKEN_KEY);
     setUser(null);
-    window.history.replaceState({}, "", loginRoute);
-  }, [user]);
+    window.history.replaceState({}, "", "/login");
+  }, []);
 
   const restore = useCallback(async () => {
     const token = localStorage.getItem(APP.TOKEN_KEY);
@@ -30,6 +29,11 @@ export const AuthProvider = ({ children }) => {
     }
     try {
       const me = await getMe();
+      if (!me?.roleId?._id) {
+        localStorage.removeItem(APP.TOKEN_KEY);
+        setUser(null);
+        return;
+      }
       setUser(me);
     } catch {
       localStorage.removeItem(APP.TOKEN_KEY);
@@ -59,7 +63,17 @@ export const AuthProvider = ({ children }) => {
   };
 
   const value = useMemo(
-    () => ({ user, role: user?.roleId || null, permissions: user?.permissions || [], token: localStorage.getItem(APP.TOKEN_KEY), isReady, isAuthenticated: Boolean(user), login, logout }),
+    () => ({
+      user,
+      role: user?.roleId || null,
+      permissions: user?.roleId?.permissions || {},
+      token: localStorage.getItem(APP.TOKEN_KEY),
+      isReady,
+      isAuthenticated: Boolean(user),
+      login,
+      logout,
+      homeRoute: getPermissionHomeRoute(user?.roleId?.permissions),
+    }),
     [user, isReady, logout]
   );
 

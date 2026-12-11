@@ -1,17 +1,10 @@
 /**
  * @file useDebounce.js
- * @description Delays a value so search queries do not fire on every keystroke.
+ * @description Compatibility wrapper for existing search consumers.
+ *
+ * Search requests are allowed to follow the current input immediately. The
+ * previous timer added an intentional wait before every request.
  */
-import { useEffect, useState } from "react";
-
-/** Returns the value after it has stayed unchanged for delayMs. */
-export const useDebounce = (value, delayMs = 300) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-};
+export const useDebounce = (value) => value;
 
 export default useDebounce;

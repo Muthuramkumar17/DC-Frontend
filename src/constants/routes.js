@@ -1,5 +1,3 @@
-import { USER_ROLE } from "./permissions.js";
-
 /**
  * @file routes.js
  * @description Path constants for the route tree and sidebar.
@@ -77,8 +75,23 @@ export const ROUTES = {
 
 /** Builds a catalog path for a master resource key. */
 export const masterPath = (resourceKey) => `/catalog/${resourceKey}`;
-export const getRoleHomeRoute = (roleName) => ({ [USER_ROLE.ADMIN]: ROUTES.ADMIN_DASHBOARD, [USER_ROLE.TELECALLER]: ROUTES.STAFF_DASHBOARD, [USER_ROLE.TECHNICIAN]: ROUTES.TECHNICIAN_TODAY, [USER_ROLE.CUSTOMER]: ROUTES.ACCOUNT_ORDERS }[roleName] || ROUTES.LOGIN);
-export const getRoleLoginRoute = (roleName) => ({ [USER_ROLE.ADMIN]: ROUTES.ADMIN_LOGIN, [USER_ROLE.TELECALLER]: ROUTES.STAFF_LOGIN, [USER_ROLE.TECHNICIAN]: ROUTES.TECHNICIAN_LOGIN, [USER_ROLE.CUSTOMER]: ROUTES.LOGIN }[roleName] || ROUTES.LOGIN);
+const permissionHomeRoutes = [
+  ["DASHBOARD", ROUTES.DASHBOARD],
+  ["ORDERS", ROUTES.ORDERS],
+  ["VISITS", ROUTES.VISITS],
+  ["CUSTOMERS", ROUTES.CUSTOMERS],
+  ["TECHNICIANS", ROUTES.TECHNICIANS],
+  ["PRODUCTS", masterPath("products")],
+  ["USERS", ROUTES.USERS],
+  ["INVOICES", ROUTES.INVOICES],
+  ["REPORTS", ROUTES.REPORTS],
+  ["AUDIT_LOGS", ROUTES.AUDIT],
+];
+
+export const getPermissionHomeRoute = (permissions) =>
+  permissionHomeRoutes.find(
+    ([module]) => permissions?.[module]?.canView === true,
+  )?.[1] || ROUTES.LOGIN;
 
 export default ROUTES;
 

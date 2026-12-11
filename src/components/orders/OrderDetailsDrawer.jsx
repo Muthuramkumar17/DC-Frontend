@@ -3,7 +3,7 @@
  * @description Unified right-side Order Tracking drawer used by OrderCalendar.jsx (visits)
  *   and Orders.jsx (orders list).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -49,6 +49,8 @@ import {
   listOrderStatuses,
   listTechnicians,
   listPaymentMethods,
+  listAuditLogs,
+  createAuditLog,
   getAddress,
   recordOrderPayment,
   updateOrder,
@@ -61,14 +63,12 @@ import { formatCurrency, humanize, todayIstDate } from "../../utils/format.js";
 import InvoicePreview from "./InvoicePreview.jsx";
 import SchedulePicker from "./SchedulePicker.jsx";
 import {
-  computeOrderProgress,
   formatShortDate,
   formatSlotTimeLabel,
   getProductVisual,
   handleProductImageError,
-  getFulfillmentGroupStatus,
   getStatusThemeMeta,
-  isTerminalOrderStatus,
+  renderBackendWorkflowProgress,
   ORDER_DURATION_MINUTES,
   refId,
 } from "./orderTrackingConfig.js";
@@ -78,34 +78,6 @@ const EMPTY_LOOKUP = Object.freeze({});
 const installmentLabel = (index) => {
   const labels = ["First", "Second", "Third", "Fourth", "Fifth"];
   return `${labels[index] || `${index + 1}th`} payment`;
-};
-
-const addRefundStep = (progress, refundStatus, refundDate) => {
-  const steps = [
-    ...progress.steps,
-    {
-      key: "REFUND",
-      stepNumber: progress.steps.length + 1,
-      label: refundStatus === "PROCESSED" ? "Refunded" : "Refund",
-      shortLabel: refundStatus === "PROCESSED" ? "Refunded" : "Refund",
-      date: refundStatus === "PROCESSED" ? refundDate : null,
-      dateLabel:
-        refundStatus === "PROCESSED"
-          ? refundDate
-            ? formatShortDate(refundDate)
-            : "Processed"
-          : "Pending",
-      Icon: PaymentsOutlined,
-    },
-  ];
-  const activeIndex = refundStatus === "PROCESSED" ? steps.length - 1 : progress.activeIndex;
-
-  return {
-    ...progress,
-    steps,
-    activeIndex,
-    progressPercent: steps.length > 1 ? (activeIndex / (steps.length - 1)) * 100 : 0,
-  };
 };
 
 const getScheduleDateInput = (order, fallback) => {
@@ -128,6 +100,72 @@ const getScheduleDateInput = (order, fallback) => {
   }).format(date);
   return dateInput < todayIstDate() ? todayIstDate() : dateInput;
 };
+
+function PaymentDrawer({
+  open, onClose, order, orderNumber, theme, targetOrderId,
+  hasSiteVisitFlow, hasSavedSiteVisitQuote, canEnterSiteVisitQuote,
+  canCollectPayment, canRefund, isFullyPaid,
+  siteVisitQuoteInput, setSiteVisitQuoteInput, savingSiteVisitQuote, handleSaveSiteVisitQuote,
+  invoiceObj, payments, paymentMethods, paidAmount, adjustedTotal, balanceDue,
+  discountAmount, setDiscountAmount, discountValue, canAdjustPayment, savingAdjustments,
+  handleSaveAdjustments, installmentAmount, setInstallmentAmount, installmentMethod,
+  setInstallmentMethod, installmentReference, setInstallmentReference, recordingPayment,
+  handleRecordPayment, refundStatus, showRefundStatus, savingRefundStatus,
+  handleRefundStatusChange, displayPaymentStatus, isCancelledOrder,
+}) {
+  const [auditLogs, setAuditLogs] = useState([]);
+  useEffect(() => {
+    if (!open || !targetOrderId) return undefined;
+    let active = true;
+    listAuditLogs({ entity: "Order", entityId: targetOrderId })
+      .then((response) => {
+        if (active) setAuditLogs((response?.data || response || []).filter((row) => String(row.entityId) === String(targetOrderId)));
+      })
+      .catch(() => { if (active) setAuditLogs([]); });
+    return () => { active = false; };
+  }, [open, targetOrderId, payments, order?.discountAmount, refundStatus]);
+
+  const auditRows = auditLogs.filter((row) => ["PAYMENT", "DISCOUNT", "REFUND", "Order"].some((value) => String(row.entity || row.action).toUpperCase().includes(value)));
+  const moneyRow = (label, value, color = "text.primary") => (
+    <Stack direction="row" justifyContent="space-between" alignItems="center">
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      <Typography variant="body2" fontWeight={750} color={color}>{formatCurrency(value)}</Typography>
+    </Stack>
+  );
+
+  return (
+    <Drawer open={open} onClose={onClose} anchor="right" sx={{ zIndex: (value) => value + 2 }}
+      PaperProps={{ sx: { width: { xs: "100%", sm: 470 }, maxWidth: "100vw", p: 0, borderRadius: { xs: 0, sm: "16px 0 0 16px" } } }}>
+      <Box sx={{ p: 2.5, borderBottom: `1px solid ${theme.palette.divider}`, display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <Box><Typography variant="h6" fontWeight={800}>{isFullyPaid ? "Payment Details" : "Manage Payments"}</Typography><Typography variant="body2" color="text.secondary">Order #{orderNumber}</Typography></Box>
+        <IconButton onClick={onClose} size="small" aria-label="Close payment drawer"><Close fontSize="small" /></IconButton>
+      </Box>
+      <Box sx={{ p: 2.5, overflowY: "auto" }}>
+        {hasSiteVisitFlow && !hasSavedSiteVisitQuote ? (
+          <Box sx={{ p: 1.75, mb: 2, border: `1px solid ${theme.palette.divider}`, borderRadius: "12px" }}>
+            <Typography variant="subtitle2" fontWeight={800}>Quotation Amount</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.25 }}>Amounts and payments unlock after the site visit quote is generated.</Typography>
+            {canEnterSiteVisitQuote ? <Stack spacing={1}><TextField label="Quotation amount (₹)" type="number" size="small" value={siteVisitQuoteInput} onChange={(event) => setSiteVisitQuoteInput(event.target.value)} inputProps={{ min: 0.01, step: "0.01" }} /><Button variant="contained" size="small" onClick={handleSaveSiteVisitQuote} disabled={savingSiteVisitQuote || Number(siteVisitQuoteInput) <= 0}>{savingSiteVisitQuote ? "Saving…" : "Save quotation"}</Button></Stack> : null}
+          </Box>
+        ) : (
+          <>
+            <Box sx={{ p: 1.75, mb: 2, borderRadius: "12px", bgcolor: theme.palette.surface?.subtle || "background.default", border: `1px solid ${theme.palette.divider}` }}>
+              <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1.25 }}>Final Amount</Typography>
+              <Stack spacing={1}>{moneyRow("Quotation Amount", hasSiteVisitFlow ? order?.siteVisitReport?.quotedAmount : order?.totalAmount)}{moneyRow("Discount", discountValue, "success.main")}{moneyRow("Final Amount", adjustedTotal, "primary.main")}{moneyRow("Amount Paid", paidAmount, "success.main")}{balanceDue > 0 ? moneyRow("Balance Due", balanceDue, "warning.main") : null}</Stack>
+            </Box>
+            {canAdjustPayment ? <Box sx={{ mb: 2 }}><Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Discount Management</Typography><Stack direction="row" spacing={1}><TextField fullWidth label="Discount (₹)" type="number" size="small" value={discountAmount} onChange={(event) => setDiscountAmount(event.target.value)} inputProps={{ min: 0, max: adjustedTotal, step: "0.01" }} /><Button variant="outlined" onClick={handleSaveAdjustments} disabled={savingAdjustments || discountValue < 0}>{savingAdjustments ? "Saving…" : "Apply"}</Button></Stack></Box> : null}
+            <Chip icon={<PaymentsOutlined />} label={`Payment Status: ${displayPaymentStatus}`} color={isFullyPaid ? "success" : "warning"} variant="outlined" sx={{ mb: 2, fontWeight: 700 }} />
+            {canCollectPayment && balanceDue > 0 ? <Box sx={{ p: 1.75, mb: 2, border: `1px solid ${theme.palette.divider}`, borderRadius: "12px" }}><Typography variant="subtitle2" fontWeight={800}>Collect Payment</Typography><Stack spacing={1} sx={{ mt: 1 }}><TextField label="Amount received (₹)" type="number" size="small" value={installmentAmount} onChange={(event) => setInstallmentAmount(event.target.value)} inputProps={{ min: 0.01, max: balanceDue, step: "0.01" }} helperText={`Maximum payable: ${formatCurrency(balanceDue)}`} /><TextField select label="Payment method" size="small" value={installmentMethod} onChange={(event) => setInstallmentMethod(event.target.value)}>{paymentMethods.map((method) => <MenuItem key={method._id} value={method.methodName}>{method.methodName}</MenuItem>)}</TextField>{!String(installmentMethod).toLowerCase().includes("cash") ? <TextField label="Transaction / reference no." size="small" value={installmentReference} onChange={(event) => setInstallmentReference(event.target.value)} /> : null}<Button variant="contained" onClick={handleRecordPayment} disabled={recordingPayment || !installmentMethod || Number(installmentAmount) <= 0}>{recordingPayment ? "Saving…" : "Record payment"}</Button></Stack></Box> : null}
+            <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Payment History</Typography>
+            {payments.length ? <Stack spacing={1} sx={{ mb: 2 }}>{payments.map((payment, index) => <Box key={payment._id || index} sx={{ p: 1.25, borderBottom: `1px solid ${theme.palette.divider}` }}><Stack direction="row" justifyContent="space-between"><Typography variant="body2">#{payment.installmentNumber || index + 1} · {payment.paymentMethod || "Payment"}</Typography><Typography variant="body2" fontWeight={750}>{formatCurrency(payment.amount)}</Typography></Stack><Typography variant="caption" color="text.secondary">{payment.createdAt ? new Date(payment.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Recorded payment"}</Typography></Box>)}</Stack> : <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>No payments recorded.</Typography>}
+            {showRefundStatus ? <Box sx={{ p: 1.75, mb: 2, border: `1px solid ${theme.palette.divider}`, borderRadius: "12px" }}><Typography variant="subtitle2" fontWeight={800}>Refund Processing</Typography><Typography variant="body2" color="text.secondary" sx={{ my: 1 }}>Refund amount: {formatCurrency(paidAmount)}</Typography>{canRefund ? <TextField select fullWidth size="small" label="Refund status" value={refundStatus} onChange={handleRefundStatusChange} disabled={savingRefundStatus}>{(order?.workflow?.payment?.allowedRefundStatuses || []).map((status) => <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>)}</TextField> : null}</Box> : null}
+            {showRefundStatus ? <><Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Refund History</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{auditRows.filter((row) => String(row.after?.action || "").includes("REFUND")).length ? "Refund actions are recorded." : "No refund actions recorded."}</Typography></> : null}
+          </>
+        )}
+      </Box>
+    </Drawer>
+  );
+}
 
 const formatAddress = (address) => {
   if (!address || typeof address !== "object") return "Service address not specified";
@@ -163,7 +201,14 @@ const formatAddress = (address) => {
 
 const FulfillmentStepper = ({ progress, isSiteVisit, statusError = "" }) => {
   const theme = useTheme();
-  const { steps, activeIndex, isCancelled, progressPercent } = progress;
+  if (!progress) {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        {statusError || "Workflow data is unavailable."}
+      </Typography>
+    );
+  }
+  const { steps, isCancelled, progressPercent } = progress;
   if (!steps.length) {
     return (
       <Typography variant="caption" color="text.secondary">
@@ -205,8 +250,8 @@ const FulfillmentStepper = ({ progress, isSiteVisit, statusError = "" }) => {
           }}
         >
           {steps.map((step, index) => {
-            const complete = index <= activeIndex;
-            const current = index === activeIndex;
+            const complete = step.isCompleted || step.isCurrent;
+            const current = step.isCurrent;
             const StepIcon = step.Icon;
             return (
               <Box key={step.key} sx={{ minWidth: 0, textAlign: "center" }}>
@@ -260,21 +305,25 @@ const FulfillmentGroupCard = ({
   orderStatuses,
   orderStatusError,
   technicianLoadError,
-  showRefundStep,
-  refundStatus,
-  refundDate,
-  canWrite,
+  isCancelledOrder,
   assigning,
   statusUpdating,
   onAssign,
   onStatusUpdate,
 }) => {
   const theme = useTheme();
-  const currentStatus = getFulfillmentGroupStatus(order, group, orderStatuses);
-  const currentTechnicianId = refId(group.technicianId);
+  const workflow = group.workflow;
+  const currentStatus = workflow?.currentStatus || "";
+  const assignedTechnician = group.technicianId || order?.technicianId;
+  const currentTechnicianId = refId(assignedTechnician);
+  const assignedTechnicianRecord = typeof assignedTechnician === "object"
+    ? assignedTechnician
+    : technicians.find((technician) => refId(technician) === currentTechnicianId);
   const [selectedTechnicianId, setSelectedTechnicianId] = useState(currentTechnicianId);
   const [selectedStatus, setSelectedStatus] = useState(currentStatus);
+  const [reassignOpen, setReassignOpen] = useState(false);
   const isSiteVisit = group.type === "SITE_VISIT";
+  const isQuoteManagementStage = Boolean(isSiteVisit && workflow?.allowedActions?.canManageQuote);
   const groupItems = items.filter(
     (item) =>
       item.scheduleGroupKey === group.key ||
@@ -283,15 +332,7 @@ const FulfillmentGroupCard = ({
   );
   const itemNames = [...new Set(groupItems.map((item) => item.title).filter(Boolean))];
   const requiredSkillIds = [...new Set(groupItems.flatMap((item) => item.variantSkillIds || []))];
-  const isInstallationStage =
-    isSiteVisit &&
-    orderStatuses.some(
-      (status) =>
-        status.code === currentStatus &&
-        (status.trackingSteps || []).some(
-          (step) => step.flow === "SITE_VISIT" && step.sequence >= 2,
-        ),
-    );
+  const isInstallationStage = Boolean(workflow?.isInstallationStage);
   const eligibleTechnicians = technicians.filter((technician) => {
     if (refId(technician) === currentTechnicianId) return true;
     if (technician.isAvailable === false || technician.isActive === false) return false;
@@ -299,40 +340,28 @@ const FulfillmentGroupCard = ({
     return requiredSkillIds.every((skillId) => skillIds.has(skillId));
   });
   const scheduleTime = formatSlotTimeLabel({ startTime: group.startTime, endTime: group.endTime });
-  const tracking = useMemo(
-    () => computeOrderProgress(
-      {
-        ...order,
-        status: currentStatus,
-        statusHistory: group.statusHistory?.length ? group.statusHistory : order.statusHistory,
-        fulfillmentGroups: [group],
-      },
-      null,
-      isSiteVisit,
-      orderStatuses,
-    ),
-    [order, group, currentStatus, isSiteVisit, orderStatuses],
-  );
-  const displayedTracking = showRefundStep
-    ? addRefundStep(tracking, refundStatus, refundDate)
-    : tracking;
-
+  const tracking = useMemo(() => renderBackendWorkflowProgress(workflow), [workflow]);
   useEffect(() => {
     setSelectedTechnicianId(currentTechnicianId);
     setSelectedStatus(currentStatus);
   }, [currentTechnicianId, currentStatus]);
 
-  const statusDefinition = orderStatuses.find((status) => status.code === currentStatus);
-  const allowedCodes = statusDefinition?.allowedTransitions?.length
-    ? [currentStatus, ...statusDefinition.allowedTransitions]
-    : orderStatuses.filter((status) => status.isActive !== false).map((status) => status.code);
-  const visibleStatuses = orderStatuses.filter(
-    (status) =>
-      allowedCodes.includes(status.code) &&
-      (status.isActive !== false || status.code === currentStatus),
+  const visibleStatuses = workflow?.allowedNextSteps || [];
+  const canAssignTechnician = Boolean(workflow?.allowedActions?.canAssignTechnician);
+  const hasWorkflowActions = Boolean(
+    canAssignTechnician ||
+      workflow?.allowedActions?.canStartVisit ||
+      workflow?.allowedActions?.canCompleteVisit ||
+      workflow?.allowedActions?.canUpdateStatus,
   );
+  const assignmentStage = Boolean(workflow?.isTechnicianAssignmentStage);
+  const nextStatus = visibleStatuses[0];
+  useEffect(() => {
+    if (!canAssignTechnician) setReassignOpen(false);
+  }, [canAssignTechnician]);
 
   return (
+    <>
     <Box
       sx={{
         minWidth: 0,
@@ -359,18 +388,22 @@ const FulfillmentGroupCard = ({
       </Stack>
 
       <FulfillmentStepper
-        progress={displayedTracking}
+        progress={tracking}
         isSiteVisit={isSiteVisit}
         statusError={orderStatusError}
       />
+    </Box>
+    {!isQuoteManagementStage && hasWorkflowActions ? (
+    <Box sx={{ mt: 1.5, p: 2, border: `1px solid ${theme.palette.divider}`, borderRadius: "14px", bgcolor: theme.palette.surface?.subtle || "background.default", display: isCancelledOrder ? "none" : undefined }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 750, mb: 1.25 }}>Workflow Actions</Typography>
       <Divider sx={{ my: 1.5 }} />
 
-      {canWrite ? (
-        <Stack spacing={1.25}>
+      <Stack spacing={1.25}>
+          {canAssignTechnician && (assignmentStage || reassignOpen) ? <>
           <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700 }}>
             {isSiteVisit && !isInstallationStage ? "Site visit technician" : "Installation technician"}
           </Typography>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "flex-start" }}>
             <TextField
               select
               size="small"
@@ -378,13 +411,14 @@ const FulfillmentGroupCard = ({
               label="Assign technician"
               value={selectedTechnicianId}
               onChange={(event) => setSelectedTechnicianId(event.target.value)}
+              disabled={!canAssignTechnician}
             >
               <MenuItem value="" disabled>Select available technician</MenuItem>
               {currentTechnicianId && !eligibleTechnicians.some(
                 (technician) => refId(technician) === currentTechnicianId,
               ) ? (
                 <MenuItem value={currentTechnicianId} disabled>
-                  {group.technicianId?.name || "Currently assigned technician"}
+                  {assignedTechnicianRecord?.name || "Currently assigned technician"}
                 </MenuItem>
               ) : null}
               {eligibleTechnicians.map((technician) => (
@@ -400,18 +434,26 @@ const FulfillmentGroupCard = ({
             <Button
               size="small"
               variant="outlined"
-              onClick={() => onAssign(group.key || group.type, selectedTechnicianId, group.type)}
-              disabled={!selectedTechnicianId || assigning || statusUpdating || selectedTechnicianId === currentTechnicianId}
+              onClick={async () => { await onAssign(group.key || group.type, selectedTechnicianId, group.type); setReassignOpen(false); }}
+              disabled={!canAssignTechnician || !selectedTechnicianId || assigning || statusUpdating || selectedTechnicianId === currentTechnicianId}
               sx={{ minWidth: 112, borderRadius: "8px", textTransform: "none", fontWeight: 700, py: 0.95 }}
             >
               {assigning ? "Saving…" : currentTechnicianId ? "Reassign" : "Assign"}
             </Button>
           </Stack>
-          {technicianLoadError ? (
+          </> : currentTechnicianId ? (
+            <Box sx={{ p: 1.25, borderRadius: "10px", bgcolor: "background.paper", border: `1px solid ${theme.palette.divider}` }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                <Typography variant="body2" fontWeight={750}>Technician: {assignedTechnicianRecord?.name || "Assigned"}</Typography>
+                {canAssignTechnician ? <Button size="small" onClick={() => setReassignOpen(true)} sx={{ textTransform: "none", fontWeight: 700 }}>Reassign</Button> : null}
+              </Stack>
+            </Box>
+          ) : null}
+          {canAssignTechnician && (assignmentStage || reassignOpen) && technicianLoadError ? (
             <Alert severity="error" variant="outlined" sx={{ mt: 0.5 }}>
               Unable to load technicians: {technicianLoadError}
             </Alert>
-          ) : !eligibleTechnicians.some(
+          ) : canAssignTechnician && (assignmentStage || reassignOpen) && !eligibleTechnicians.some(
             (technician) => refId(technician) !== currentTechnicianId,
           ) ? (
             <Typography variant="caption" color="text.secondary">
@@ -419,24 +461,25 @@ const FulfillmentGroupCard = ({
             </Typography>
           ) : null}
 
+          {nextStatus && !assignmentStage && (
+            workflow?.allowedActions?.canUpdateStatus ||
+            workflow?.allowedActions?.canStartVisit ||
+            workflow?.allowedActions?.canCompleteVisit
+          ) ? <>
           <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700, mt: 0.5 }}>
             Change status
           </Typography>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "flex-start" }}>
             <TextField
               select
               size="small"
               fullWidth
               SelectProps={{ inputProps: { "aria-label": "Change status" } }}
-              value={selectedStatus}
+              value={selectedStatus === currentStatus ? "" : selectedStatus}
               onChange={(event) => setSelectedStatus(event.target.value)}
+              helperText="Only the next eligible workflow stage is available."
             >
-              {!visibleStatuses.some((status) => status.code === currentStatus) ? (
-                <MenuItem value={currentStatus}>{humanize(currentStatus)}</MenuItem>
-              ) : null}
-              {visibleStatuses.map((status) => (
-                <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>
-              ))}
+              <MenuItem value={nextStatus.code}>{nextStatus.label || humanize(nextStatus.code)}</MenuItem>
             </TextField>
             <Button
               size="small"
@@ -448,13 +491,11 @@ const FulfillmentGroupCard = ({
               {statusUpdating ? "Saving…" : "Update"}
             </Button>
           </Stack>
-        </Stack>
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          Technician: {group.technicianId?.name || "Not assigned"}
-        </Typography>
-      )}
+          </> : null}
+      </Stack>
     </Box>
+    ) : null}
+    </>
   );
 };
 
@@ -468,6 +509,13 @@ export default function OrderDetailsDrawer({
   canWrite = true,
   canReadInvoices = true,
   canWriteInvoices = false,
+  canReadPayments = false,
+  canCreatePayments = false,
+  canUpdatePayments = false,
+  canReadRefunds = false,
+  canUpdateRefunds = false,
+  canReadTechnicians = false,
+  canReadAddresses = false,
   onCancelOrder,
 }) {
   const theme = useTheme();
@@ -483,6 +531,7 @@ export default function OrderDetailsDrawer({
   const [fetchedAddress, setFetchedAddress] = useState(null);
   const [invoiceBundle, setInvoiceBundle] = useState(null);
   const [siteVisitQuoteInput, setSiteVisitQuoteInput] = useState("");
+  const [quoteRemarks, setQuoteRemarks] = useState("");
   const [savingSiteVisitQuote, setSavingSiteVisitQuote] = useState(false);
   const [technicians, setTechnicians] = useState([]);
   const [technicianLoadError, setTechnicianLoadError] = useState("");
@@ -491,6 +540,7 @@ export default function OrderDetailsDrawer({
   const [statusSaveError, setStatusSaveError] = useState("");
   const [selectedTechId, setSelectedTechId] = useState("");
   const [technicianMenuOpen, setTechnicianMenuOpen] = useState(false);
+  const [allowTechnicianReassignment, setAllowTechnicianReassignment] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState("");
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [confirmValues, setConfirmValues] = useState({
@@ -506,7 +556,6 @@ export default function OrderDetailsDrawer({
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
-  const statusSelectionTouched = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
   const [invoicePreviewOpen, setInvoicePreviewOpen] = useState(false);
@@ -518,6 +567,7 @@ export default function OrderDetailsDrawer({
   const [discountAmount, setDiscountAmount] = useState("0");
   const [savingAdjustments, setSavingAdjustments] = useState(false);
   const [savingRefundStatus, setSavingRefundStatus] = useState(false);
+  const [paymentDrawerOpen, setPaymentDrawerOpen] = useState(false);
 
   const targetOrderId =
     visit?.order?._id ||
@@ -527,14 +577,12 @@ export default function OrderDetailsDrawer({
 
   useEffect(() => {
     if (!open || (!visit && !directOrder)) {
-      statusSelectionTouched.current = false;
       setTechnicianMenuOpen(false);
       setStatusMenuOpen(false);
       return undefined;
     }
     let active = true;
 
-    statusSelectionTouched.current = false;
     setTechnicianMenuOpen(false);
     setStatusMenuOpen(false);
     setSelectedTechId(
@@ -544,7 +592,7 @@ export default function OrderDetailsDrawer({
         (typeof directOrder?.technicianId === "string" ? directOrder.technicianId : "") ||
         ""
     );
-    setSelectedStatus(directOrder?.status || visit?.order?.status || visit?.status || "");
+    setSelectedStatus("");
     setOrderStatusError("");
     setStatusSaveError("");
     setTechnicianLoadError("");
@@ -561,11 +609,15 @@ export default function OrderDetailsDrawer({
     setLoadingDetails(true);
 
     const requests = [
-      listTechnicians({ limit: 100 }).catch((error) => ({ data: [], requestError: error })),
+      canReadTechnicians
+        ? listTechnicians({ limit: 100 }).catch((error) => ({ data: [], requestError: error }))
+        : Promise.resolve({ data: [] }),
       listOrderStatuses({ includeInactive: true }).catch((error) => ({ data: [], requestError: error })),
       targetOrderId ? getOrder(targetOrderId).catch(() => null) : Promise.resolve(null),
-      targetOrderId && canReadInvoices ? getOrderInvoice(targetOrderId).catch(() => null) : Promise.resolve(null),
-      canWrite ? listPaymentMethods().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      targetOrderId && canReadInvoices
+        ? getOrderInvoice(targetOrderId, { includePayments: canReadPayments }).catch(() => null)
+        : Promise.resolve(null),
+      canCreatePayments ? listPaymentMethods().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
     ];
 
     Promise.all(requests)
@@ -602,13 +654,7 @@ export default function OrderDetailsDrawer({
           startTime: "",
           endTime: "",
         });
-        if (!statusSelectionTouched.current) {
-          if (resolvedOrder?.status) {
-            setSelectedStatus(resolvedOrder.status);
-          } else if (statuses.length) {
-            setSelectedStatus(statuses.find((status) => status.isInitial)?.code || "");
-          }
-        }
+        setSelectedStatus("");
         if (resolvedOrder?.technicianId && !visit?.technician) {
           setSelectedTechId(refId(resolvedOrder.technicianId));
         }
@@ -621,12 +667,21 @@ export default function OrderDetailsDrawer({
     return () => {
       active = false;
     };
-  }, [open, visit, directOrder, targetOrderId, canReadInvoices, canWrite]);
+  }, [open, visit, directOrder, targetOrderId, canReadInvoices, canReadPayments, canCreatePayments, canReadTechnicians]);
 
   const order = useMemo(() => {
     const rawOrder = fetchedDetail?.order || fetchedDetail || directOrder || visit?.order || visit?.subscription || {};
     return rawOrder || {};
   }, [fetchedDetail, directOrder, visit]);
+  const reloadWorkflowData = async (id) => {
+    const response = await getOrder(id);
+    const refreshedOrder = response?.data?.order || response?.data || response;
+    if (!refreshedOrder?._id) {
+      throw new Error("The updated order workflow was not returned.");
+    }
+    setFetchedDetail(refreshedOrder);
+    return refreshedOrder;
+  };
 
   const addressId = useMemo(
     () => refId(visit?.address || order?.address || order?.addressId),
@@ -635,7 +690,7 @@ export default function OrderDetailsDrawer({
 
   useEffect(() => {
     const rawAddress = visit?.address || order?.address || order?.addressId;
-    if (!open || !addressId || (rawAddress && typeof rawAddress === "object")) {
+    if (!open || !addressId || !canReadAddresses || (rawAddress && typeof rawAddress === "object")) {
       setFetchedAddress(null);
       return undefined;
     }
@@ -652,12 +707,13 @@ export default function OrderDetailsDrawer({
     return () => {
       active = false;
     };
-  }, [open, addressId, visit?.address, order?.address, order?.addressId]);
+  }, [open, addressId, canReadAddresses, visit?.address, order?.address, order?.addressId]);
 
   useEffect(() => {
     const quotedAmount = order?.siteVisitReport?.quotedAmount;
     setSiteVisitQuoteInput(quotedAmount == null ? "" : String(quotedAmount));
-  }, [order?._id, order?.siteVisitReport?.quotedAmount]);
+    setQuoteRemarks(order?.siteVisitReport?.notes || "");
+  }, [order?._id, order?.siteVisitReport?.quotedAmount, order?.siteVisitReport?.notes]);
 
   useEffect(() => {
     if (open && order?._id) {
@@ -678,15 +734,7 @@ export default function OrderDetailsDrawer({
     const product = order?.product || order?.items?.[0]?.productId;
     const productId = refId(product);
     const siteVisitGroup = order?.fulfillmentGroups?.find((group) => group.type === "SITE_VISIT");
-    const scheduleStatus = String(
-      (siteVisitGroup
-        ? getFulfillmentGroupStatus(order, siteVisitGroup, orderStatuses)
-        : order?.siteVisitStatus) ||
-        order?.status ||
-        visit?.status ||
-        "",
-    ).toUpperCase();
-    if (!open || !["DRAFT", "QUOTED"].includes(scheduleStatus) || !productId || !confirmValues.date) {
+    if (!open || !order?.workflow?.allowedActions?.canConfirmSchedule || !productId || !confirmValues.date) {
       setSlots([]);
       setSlotsError(null);
       setIsLoadingSlots(false);
@@ -774,8 +822,7 @@ export default function OrderDetailsDrawer({
     };
   }, [
     open,
-    order?.status,
-    order?.siteVisitStatus,
+    order?.workflow,
     order?.requiresSiteVisit,
     order?.fulfillmentGroups,
     order?.product,
@@ -812,12 +859,8 @@ export default function OrderDetailsDrawer({
 
   const allFulfillmentGroups = Array.isArray(order?.fulfillmentGroups) ? order.fulfillmentGroups : [];
   const siteVisitGroup = allFulfillmentGroups.find((group) => group.type === "SITE_VISIT");
-  const hasSiteVisitFlow = Boolean(
-    order?.requiresSiteVisit ||
-    siteVisitGroup ||
-    order?.items?.some((item) => item.scheduleGroupKey === "SITE_VISIT") ||
-    primaryVisit?.visitType === "SITE_VISIT",
-  );
+  const backendWorkflow = order?.workflow || null;
+  const hasSiteVisitFlow = backendWorkflow?.flow === "SITE_VISIT";
   const fulfillmentGroups =
     order?.requiresSiteVisit || siteVisitGroup
       ? allFulfillmentGroups.filter((group) => group.type !== "DELIVERY")
@@ -825,59 +868,40 @@ export default function OrderDetailsDrawer({
   const hasFulfillmentGroupCards = fulfillmentGroups.length > 0;
   const scheduleGroup =
     siteVisitGroup || fulfillmentGroups.find((group) => group.type === "DELIVERY");
-  const scheduleIsConfirmed =
-    scheduleGroup?.status === "SCHEDULED" || String(order?.status || "").toUpperCase() === "CONFIRMED";
-  const confirmedScheduleDate =
+  const scheduleIsReady = Boolean(
+    scheduleGroup?.workflow?.schedule?.isScheduled || backendWorkflow?.schedule?.isScheduled,
+  );
+  const scheduledDate =
     scheduleGroup?.date ||
     (hasSiteVisitFlow
       ? order?.siteVisitDate
       : order?.preferredDeliveryDate || order?.installationDate);
-  const confirmedScheduleStart =
+  const scheduledStart =
     scheduleGroup?.startTime ||
     (hasSiteVisitFlow
       ? order?.siteVisitStartTime
       : order?.preferredStartTime || order?.installationStartTime);
-  const confirmedScheduleEnd =
+  const scheduledEnd =
     scheduleGroup?.endTime ||
     (hasSiteVisitFlow
       ? order?.siteVisitEndTime
       : order?.preferredEndTime || order?.installationEndTime);
-  const confirmedScheduleTime =
-    formatSlotTimeLabel({ startTime: confirmedScheduleStart, endTime: confirmedScheduleEnd }) ||
+  const scheduledTime =
+    formatSlotTimeLabel({ startTime: scheduledStart, endTime: scheduledEnd }) ||
     "Time not assigned";
-  const trackingFlow = hasSiteVisitFlow ? "SITE_VISIT" : "ORDER";
-  const initialTrackingStatus =
-    orderStatuses.find((status) =>
-      status.trackingSteps?.some((step) => step.flow === trackingFlow && step.sequence === 0),
-    )?.code || orderStatuses.find((status) => status.isInitial)?.code;
-  const trackingStatus = String(
-    (hasSiteVisitFlow
-      ? siteVisitGroup
-        ? getFulfillmentGroupStatus(order, siteVisitGroup, orderStatuses)
-        : order?.siteVisitStatus
-      : order?.status) ||
-      visit?.status ||
-      order?.status ||
-      initialTrackingStatus ||
-      "",
-  ).toUpperCase();
-  const currentStatusConfig = orderStatuses.find((status) => status.code === trackingStatus);
-  const activeStatuses = orderStatuses.filter((status) => status.isActive !== false);
-  const allowedStatusCodes = currentStatusConfig?.allowedTransitions?.length
-    ? [trackingStatus, ...currentStatusConfig.allowedTransitions]
-    : activeStatuses.map((status) => status.code);
-  const visibleStatuses = orderStatuses.filter(
-    (status) =>
-      allowedStatusCodes.includes(status.code) &&
-      (status.isActive !== false || status.code === trackingStatus),
+  const trackingFlow = backendWorkflow?.flow || "";
+  const isInstallationStage = Boolean(backendWorkflow?.isInstallationStage);
+  const workflowActions = backendWorkflow?.allowedActions || null;
+  const trackingStatus = backendWorkflow?.currentStatus || "";
+  const displayStatus = backendWorkflow?.displayStatus?.code || trackingStatus;
+  const persistedOrderIsTerminal = Boolean(backendWorkflow?.isTerminal);
+  const statusMeta = getStatusThemeMeta(
+    theme,
+    displayStatus,
+    backendWorkflow?.displayStatus ? [...orderStatuses, backendWorkflow.displayStatus] : orderStatuses,
   );
-  const currentStatusIsListed = visibleStatuses.some((status) => status.code === trackingStatus);
-  const statusMeta = getStatusThemeMeta(theme, trackingStatus, orderStatuses);
   const StatusIcon = statusMeta.Icon;
-  const orderProgress = useMemo(
-    () => computeOrderProgress(order, primaryVisit, hasSiteVisitFlow, orderStatuses),
-    [order, primaryVisit, hasSiteVisitFlow, orderStatuses]
-  );
+  const orderProgress = useMemo(() => renderBackendWorkflowProgress(backendWorkflow), [backendWorkflow]);
 
   const items = useMemo(() => {
     if (Array.isArray(order?.items) && order.items.length > 0) {
@@ -971,63 +995,70 @@ export default function OrderDetailsDrawer({
   const totalAmount = Number(order?.totalAmount ?? subtotal + taxAmount);
   const discountValue = Number(discountAmount) || 0;
   const adjustmentsDirty = discountValue !== Number(order?.discountAmount || 0);
-  const adjustedTotal = Math.max(0, Math.round(totalAmount - discountValue));
-  const siteVisitStatus = siteVisitGroup
-    ? getFulfillmentGroupStatus(order, siteVisitGroup, orderStatuses)
-    : String(order?.siteVisitStatus || trackingStatus).toUpperCase();
-  const siteVisitStatusSequence = orderStatuses
-    .flatMap((status) =>
-      (status.trackingSteps || [])
-        .filter((step) => step.flow === "SITE_VISIT")
-        .map((step) => ({ code: status.code, sequence: step.sequence })),
-    )
-    .find((step) => step.code === siteVisitStatus)?.sequence;
-  const quoteStageReached = Number.isFinite(siteVisitStatusSequence) && siteVisitStatusSequence >= 2;
-  const siteVisitQuoteAmount = Number(order?.siteVisitReport?.quotedAmount || 0);
-  const hasSavedSiteVisitQuote = siteVisitQuoteAmount > 0;
-  const showFinancialSummary = !hasSiteVisitFlow || hasSavedSiteVisitQuote;
-  const canEnterSiteVisitQuote =
-    hasSiteVisitFlow && quoteStageReached && !hasSavedSiteVisitQuote && canWrite && Boolean(targetOrderId);
+  const adjustedTotal = Number(backendWorkflow?.payment?.payableTotal || 0);
+  const hasSavedSiteVisitQuote = Boolean(backendWorkflow?.siteVisitQuote?.approved);
+  const canEnterSiteVisitQuote = Boolean(workflowActions?.canManageQuote && targetOrderId);
+  const isSiteVisitQuoteStage = Boolean(
+    hasSiteVisitFlow && canEnterSiteVisitQuote && !hasSavedSiteVisitQuote,
+  );
+  const isCancelledOrder = Boolean(backendWorkflow?.isCancelled);
   const showOrderActions =
+    !isSiteVisitQuoteStage &&
+    !persistedOrderIsTerminal &&
     !hasFulfillmentGroupCards &&
-    (Boolean(visit) ||
-      (canWrite && Boolean(targetOrderId) && !isTerminalOrderStatus(trackingStatus, orderStatuses)));
-  const showPaymentSummary = showFinancialSummary || (hasSiteVisitFlow && quoteStageReached);
-  const hasPendingSiteVisitQuote =
-    items.some((item) => item.requiresSiteVisit && item.pricePending) && !hasSavedSiteVisitQuote;
+    Boolean(targetOrderId && (workflowActions?.canUpdateStatus || workflowActions?.canAssignTechnician));
+  const hasPendingSiteVisitQuote = Boolean(backendWorkflow?.siteVisitQuote?.pending);
   const invoiceObj = invoiceBundle?.invoice || null;
   const payments = invoiceBundle?.payments || order?.payments || [];
-  const installmentPaidAmount = payments.reduce(
-    (sum, payment) => sum + Number(payment.amount || 0),
-    0,
+  const paidAmount = Number(backendWorkflow?.payment?.paidAmount || 0);
+  const showPaymentSummary = Boolean(
+    canReadPayments &&
+    !isSiteVisitQuoteStage &&
+    targetOrderId &&
+    (
+      workflowActions?.canPay ||
+      workflowActions?.canManagePayment ||
+      workflowActions?.canRefund ||
+      paidAmount > 0 ||
+      payments.length > 0
+    )
   );
-  const paidAmount = Math.max(
-    Number(invoiceObj?.amountPaid || 0),
-    Number(order?.paidAmount || order?.amountReceived || 0),
-    installmentPaidAmount,
+  const isFullyPaid = Boolean(backendWorkflow?.payment?.isSettled);
+  const visibleStatuses = backendWorkflow?.allowedNextSteps || [];
+  const balanceDue = Number(backendWorkflow?.payment?.balanceDue || 0);
+  const paymentSummaryAction = balanceDue > 0 ? "Manage Payments" : "View Details";
+  const resolvedPaymentStatus = backendWorkflow?.payment?.status || "";
+  const refundStatus = String(backendWorkflow?.payment?.refundStatus || "").toUpperCase();
+  const displayPaymentStatus = backendWorkflow?.payment?.displayStatus || resolvedPaymentStatus;
+  const showRefundStatus = Boolean(canReadRefunds && backendWorkflow?.payment?.hasRefund);
+  const canRefund = Boolean(canReadRefunds && canUpdateRefunds && workflowActions?.canRefund);
+  const steps = orderProgress?.steps || [];
+  const isCancelled = Boolean(orderProgress?.isCancelled);
+  const progressPercent = orderProgress?.progressPercent;
+  const canCollectPayment = Boolean(canReadPayments && canCreatePayments && workflowActions?.canPay);
+  const canAdjustPayment = Boolean(canReadPayments && canUpdatePayments && workflowActions?.canManagePayment && targetOrderId);
+  const assignedTechnician =
+    visit?.technician ||
+    order?.technicianId ||
+    allFulfillmentGroups.find((group) => group.technicianId)?.technicianId;
+  const hasAssignedTechnician = Boolean(refId(assignedTechnician));
+  const assignedTechnicianRecord = typeof assignedTechnician === "object"
+    ? assignedTechnician
+    : technicians.find((technician) => String(technician._id) === refId(assignedTechnician));
+  const isTechnicianAssignmentStage = Boolean(backendWorkflow?.isTechnicianAssignmentStage);
+  const nextWorkflowStatus = visibleStatuses[0];
+  const showWorkflowStatusAction = Boolean(
+    !isSiteVisitQuoteStage &&
+    !isTechnicianAssignmentStage &&
+    workflowActions?.canUpdateStatus &&
+    targetOrderId &&
+    nextWorkflowStatus,
   );
-  const isFullyPaid =
-    String(order?.paymentStatus || "").toUpperCase() === "PAID" ||
-    String(invoiceObj?.status || "").toUpperCase() === "PAID" ||
-    paidAmount >= adjustedTotal;
-  const balanceDue = isFullyPaid ? 0 : Math.max(0, adjustedTotal - paidAmount);
-  const resolvedPaymentStatus = isFullyPaid
-    ? "PAID"
-    : paidAmount > 0
-      ? "PARTIAL"
-      : "PENDING";
-  const isCancelledOrder = String(order?.status || trackingStatus).toUpperCase() === "CANCELLED";
-  const refundStatus = String(order?.refundStatus || "").toUpperCase();
-  const displayPaymentStatus =
-    isCancelledOrder && refundStatus === "PROCESSED" ? "REFUNDED" : resolvedPaymentStatus;
-  const showRefundStatus = isCancelledOrder && paidAmount > 0 && Boolean(refundStatus);
-  const showRefundStep = isCancelledOrder && isFullyPaid && paidAmount > 0 && Boolean(refundStatus);
-  const displayProgress = showRefundStep
-    ? addRefundStep(orderProgress, refundStatus, order?.updatedAt)
-    : orderProgress;
-  const { steps, activeIndex, isCancelled, progressPercent } = displayProgress;
-  const canCollectPayment =
-    Boolean(invoiceObj || hasSavedSiteVisitQuote || (!hasSiteVisitFlow && items.length > 0));
+  const canAssignCurrentTechnician = Boolean(workflowActions?.canAssignTechnician);
+  const canReassignTechnician = Boolean(hasAssignedTechnician && canAssignCurrentTechnician);
+  useEffect(() => {
+    if (!canAssignCurrentTechnician) setAllowTechnicianReassignment(false);
+  }, [canAssignCurrentTechnician]);
   const showQuantityColumn = items.some((item) => !item.requiresSiteVisit);
 
   const handleRecordPayment = async () => {
@@ -1039,11 +1070,32 @@ export default function OrderDetailsDrawer({
         amount: Number(installmentAmount),
         transactionReference: installmentReference.trim() || undefined,
       });
-      const refreshed = await getOrderInvoice(targetOrderId);
-      setInvoiceBundle(refreshed?.data || refreshed);
+      let refreshWarning = "";
+      try {
+        const orderResponse = await getOrder(targetOrderId);
+        const refreshedOrder = orderResponse?.data?.order || orderResponse?.data || orderResponse;
+        if (!refreshedOrder?._id) throw new Error("The updated order was not returned.");
+        setFetchedDetail((previous) =>
+          previous?.order
+            ? { ...previous, order: refreshedOrder }
+            : refreshedOrder,
+        );
+        if (refreshedOrder.status) setSelectedStatus(refreshedOrder.status);
+      } catch (error) {
+        refreshWarning = `Order status could not be refreshed: ${error?.message || "request failed"}.`;
+      }
+      try {
+        const invoiceResponse = await getOrderInvoice(targetOrderId, { includePayments: canReadPayments });
+        setInvoiceBundle(invoiceResponse?.data || invoiceResponse);
+      } catch (error) {
+        refreshWarning = `${refreshWarning}${refreshWarning ? " " : ""}Payment history could not be refreshed: ${error?.message || "request failed"}.`;
+      }
       setInstallmentAmount("");
       setInstallmentReference("");
-      notify("Payment recorded successfully.", "success");
+      notify(
+        refreshWarning ? `Payment recorded. ${refreshWarning}` : "Payment recorded successfully.",
+        refreshWarning ? "warning" : "success",
+      );
       refresh?.();
     } catch (error) {
       notify(error?.response?.data?.message || error?.message || "Unable to record payment.", "error");
@@ -1053,16 +1105,14 @@ export default function OrderDetailsDrawer({
   };
 
   const handleSaveAdjustments = async () => {
-    if (!targetOrderId || !canWrite || savingAdjustments || isFullyPaid || isCancelledOrder) return;
+    if (!targetOrderId) return;
+    if (savingAdjustments || !canAdjustPayment) return;
     try {
       setSavingAdjustments(true);
-      const response = await updateOrderPaymentAdjustments(targetOrderId, {
+      await updateOrderPaymentAdjustments(targetOrderId, {
         discountAmount: discountValue,
       });
-      const updatedOrder = response?.data || response;
-      if (updatedOrder?._id) {
-        setFetchedDetail((previous) => (previous?.order ? { ...previous, order: updatedOrder } : updatedOrder));
-      }
+      await reloadWorkflowData(targetOrderId);
       notify("Payment adjustments saved successfully.", "success");
       refresh?.();
     } catch (error) {
@@ -1074,17 +1124,18 @@ export default function OrderDetailsDrawer({
 
   const handleRefundStatusChange = async (event) => {
     const nextRefundStatus = event.target.value;
-    if (!targetOrderId || !canWrite || savingRefundStatus) return;
+    if (!targetOrderId || !canRefund || savingRefundStatus) return;
     try {
       setSavingRefundStatus(true);
-      const response = await updateOrder(targetOrderId, { refundStatus: nextRefundStatus });
-      const updatedOrder = response?.data || response;
-      if (!updatedOrder?._id) {
-        throw new Error("The backend did not return the updated order.");
-      }
-      setFetchedDetail((previous) =>
-        previous?.order ? { ...previous, order: updatedOrder } : updatedOrder,
-      );
+      await updateOrder(targetOrderId, { refundStatus: nextRefundStatus });
+      await reloadWorkflowData(targetOrderId);
+      await createAuditLog({
+        entity: "Order",
+        entityId: targetOrderId,
+        action: "UPDATE",
+        before: { refundStatus },
+        after: { refundStatus: nextRefundStatus, action: "REFUND_STATUS_UPDATED" },
+      }).catch(() => {});
       notify("Refund status updated.", "success");
       refresh?.();
     } catch (error) {
@@ -1096,6 +1147,10 @@ export default function OrderDetailsDrawer({
 
   const handleSaveSiteVisitQuote = async () => {
     const quotedAmount = Number(siteVisitQuoteInput);
+    if (!canEnterSiteVisitQuote) {
+      notify("A site-visit quote is not available at this workflow step.", "error");
+      return;
+    }
     if (!targetOrderId || !Number.isFinite(quotedAmount) || quotedAmount <= 0) {
       notify("Enter a quote amount greater than zero.", "error");
       return;
@@ -1103,14 +1158,13 @@ export default function OrderDetailsDrawer({
 
     try {
       setSavingSiteVisitQuote(true);
-      const response = await updateOrderSiteVisitQuote(targetOrderId, { quotedAmount });
-      const updatedOrder = response?.data || response?.order || response;
-      if (!updatedOrder?._id) {
-        throw new Error("The backend did not return the updated order.");
-      }
-      setFetchedDetail((previous) =>
-        previous?.order ? { ...previous, order: updatedOrder } : updatedOrder,
-      );
+      const response = await updateOrderSiteVisitQuote(targetOrderId, {
+        quotedAmount,
+        discountAmount: Number(discountAmount) || 0,
+        remarks: quoteRemarks.trim() || undefined,
+      });
+      const updatedOrder = await reloadWorkflowData(targetOrderId);
+      setSelectedStatus("");
       setInvoiceBundle(null);
       setSiteVisitQuoteInput(String(updatedOrder.siteVisitReport?.quotedAmount ?? quotedAmount));
       notify("Site-visit quote saved.", "success");
@@ -1123,20 +1177,20 @@ export default function OrderDetailsDrawer({
   };
 
   const handleAssignTechnician = async () => {
-    if (!selectedTechId) return;
+    if (!canAssignCurrentTechnician || !selectedTechId) return;
     setTechnicianMenuOpen(false);
     try {
       setAssigning(true);
       if (visit?._id && !targetOrderId) {
         await allocateVisit(visit._id, { technicianId: selectedTechId });
       } else if (targetOrderId) {
-        const res = await assignOrderTechnician(targetOrderId, { technicianId: selectedTechId });
-        const updatedOrder = res?.data;
-        if (updatedOrder) {
-          setFetchedDetail((prev) => (prev?.order ? { ...prev, order: updatedOrder } : updatedOrder));
-          if (updatedOrder.status) setSelectedStatus(updatedOrder.status);
-        }
+        await assignOrderTechnician(targetOrderId, {
+          technicianId: selectedTechId,
+          expectedVersion: backendWorkflow?.version,
+        });
+        await reloadWorkflowData(targetOrderId);
       }
+      setAllowTechnicianReassignment(false);
       notify("Technician assigned successfully.", "success");
       refresh?.();
     } catch (error) {
@@ -1151,35 +1205,11 @@ export default function OrderDetailsDrawer({
     try {
       if (payload.technicianId) setAssigning(true);
       if (payload.status) setStatusUpdating(true);
-      const response = await updateOrderFulfillmentGroup(targetOrderId, groupKey, payload, groupType);
-      const updatedOrder = response?.data;
-      if (!updatedOrder?._id) {
-        throw new Error("The backend did not return the updated order.");
-      }
-      if (payload.status) {
-        const updatedGroup = (updatedOrder.fulfillmentGroups || []).find(
-          (group) =>
-            (group.key && String(group.key).toUpperCase() === String(groupKey).toUpperCase()) ||
-            (group.type && String(group.type).toUpperCase() === String(groupType).toUpperCase()),
-        );
-        const persistedStatus =
-          String(groupType).toUpperCase() === "SITE_VISIT"
-            ? updatedOrder.siteVisitStatus || updatedGroup?.status || updatedOrder.status
-            : updatedGroup?.status || updatedOrder.status;
-        if (String(persistedStatus || "").toUpperCase() !== String(payload.status).toUpperCase()) {
-          throw new Error("The backend did not persist the requested fulfillment status.");
-        }
-      }
-      setFetchedDetail((previous) =>
-        previous?.order ? { ...previous, order: updatedOrder } : updatedOrder,
-      );
-      if (
-        (String(groupType).toUpperCase() === "SITE_VISIT" ||
-          updatedOrder.fulfillmentGroups?.length === 1) &&
-        updatedOrder.status
-      ) {
-        setSelectedStatus(updatedOrder.status);
-      }
+      await updateOrderFulfillmentGroup(targetOrderId, groupKey, {
+        ...payload,
+        expectedVersion: backendWorkflow?.version,
+      }, groupType);
+      await reloadWorkflowData(targetOrderId);
       notify(`${actionLabel} successfully.`, "success");
       refresh?.();
     } catch (error) {
@@ -1201,34 +1231,18 @@ export default function OrderDetailsDrawer({
 
   const handleStatusUpdate = async () => {
     const targetId = order?._id || targetOrderId;
-    if (!targetId || !selectedStatus || selectedStatus === trackingStatus) return;
+    if (!targetId || !selectedStatus) return;
     setStatusMenuOpen(false);
     try {
       setStatusUpdating(true);
       setStatusSaveError("");
-      const statusToSave = String(selectedStatus).trim().toUpperCase();
-      const response = await patchOrderStatus(targetId, { status: statusToSave });
-      const savedOrder = response?.data || response;
-      const savedStatus = savedOrder?.status;
-      const completionHeldForPayment =
-        statusToSave === "COMPLETED" && savedStatus === "PAYMENT_PENDING";
-      if (!savedStatus || (savedStatus !== statusToSave && !completionHeldForPayment)) {
-        throw new Error("The backend did not confirm the requested order status.");
-      }
-      setSelectedStatus(savedStatus);
-      statusSelectionTouched.current = false;
-      notify(
-        completionHeldForPayment
-          ? "Fulfillment is complete. The order will be marked completed after payment."
-          : "Order status updated.",
-        "success",
-      );
-      setFetchedDetail((prev) => {
-        if (!prev) return { ...order, ...savedOrder, status: savedStatus };
-        return prev.order
-          ? { ...prev, order: { ...prev.order, ...savedOrder, status: savedStatus } }
-          : { ...prev, ...savedOrder, status: savedStatus };
+      await patchOrderStatus(targetId, {
+        status: selectedStatus,
+        expectedVersion: backendWorkflow?.version,
       });
+      await reloadWorkflowData(targetId);
+      setSelectedStatus("");
+      notify("Order status updated.", "success");
       refresh?.();
     } catch (error) {
       const message =
@@ -1246,22 +1260,8 @@ export default function OrderDetailsDrawer({
     try {
       setConfirming(true);
       const { slotKey, ...schedule } = confirmValues;
-      const response = await confirmOrder(targetId, schedule);
-      const savedOrder =
-        response?.data?.data ||
-        response?.data?.order ||
-        response?.data ||
-        response?.order ||
-        response;
-      if (savedOrder && typeof savedOrder === "object") {
-        const confirmedOrder = { ...savedOrder, status: savedOrder.status || "CONFIRMED" };
-        setFetchedDetail((previous) =>
-          previous?.order
-            ? { ...previous, order: { ...previous.order, ...confirmedOrder } }
-            : { ...(previous || order), ...confirmedOrder },
-        );
-        setSelectedStatus(confirmedOrder.status);
-      }
+      await confirmOrder(targetId, { ...schedule, expectedVersion: backendWorkflow?.version });
+      await reloadWorkflowData(targetId);
       notify({ severity: "success", message: COMMON.SUCCESS });
       refresh?.();
     } catch (error) {
@@ -1382,7 +1382,7 @@ export default function OrderDetailsDrawer({
             </Stack>
 
             <Stack direction="row" spacing={1} alignItems="center">
-              {canWrite && onCancelOrder && !isTerminalOrderStatus(trackingStatus, orderStatuses) ? (
+              {canWrite && onCancelOrder && workflowActions?.canCancel ? (
                 <Button
                   variant="outlined"
                   color="error"
@@ -1449,7 +1449,7 @@ export default function OrderDetailsDrawer({
 
             <Box>
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.5 }}>
-                {isTerminalOrderStatus(trackingStatus, orderStatuses) ? statusMeta.label : "Scheduled Date"}
+                {backendWorkflow?.isTerminal ? statusMeta.label : "Scheduled Date"}
               </Typography>
               <Typography variant="body2" sx={{ fontWeight: 750, color: "text.primary" }}>
                 {formatShortDate(order?.deliveredAt || primaryVisit?.completedAt || scheduledDateValue)}
@@ -1518,10 +1518,7 @@ export default function OrderDetailsDrawer({
                   orderStatuses={orderStatuses}
                   orderStatusError={orderStatusError}
                   technicianLoadError={technicianLoadError}
-                  showRefundStep={showRefundStep}
-                  refundStatus={refundStatus}
-                  refundDate={order?.updatedAt}
-                  canWrite={canWrite && !isTerminalOrderStatus(getFulfillmentGroupStatus(order, group, orderStatuses), orderStatuses)}
+                  isCancelledOrder={isCancelledOrder}
                   assigning={assigning}
                   statusUpdating={statusUpdating}
                   onAssign={handleAssignFulfillmentGroup}
@@ -1581,9 +1578,9 @@ export default function OrderDetailsDrawer({
                   zIndex: 1,
                 }}
               >
-                {steps.map((step, index) => {
-                  const isDoneOrActive = index <= activeIndex;
-                  const isCurrent = index === activeIndex;
+                {steps.map((step) => {
+                  const isDoneOrActive = step.isCompleted || step.isCurrent;
+                  const isCurrent = step.isCurrent;
                   const StepIcon = step.Icon;
                   const nodeBg = isCancelled && isDoneOrActive
                     ? theme.palette.error.main
@@ -1839,7 +1836,7 @@ export default function OrderDetailsDrawer({
                     </Box>
                   ) : null}
 
-                  <Typography
+                  {canReadPayments ? <Typography
                     variant="body2"
                     sx={{
                       fontWeight: 750,
@@ -1849,7 +1846,7 @@ export default function OrderDetailsDrawer({
                     }}
                   >
                     {item.pricePending ? "Quote Pending" : formatCurrency(item.totalPrice)}
-                  </Typography>
+                  </Typography> : null}
                 </Box>
               );
             })}
@@ -1857,7 +1854,7 @@ export default function OrderDetailsDrawer({
             </Box>
           </Box>
 
-          {scheduleIsConfirmed ? (
+          {scheduleIsReady ? (
             <Box
               sx={{
                 p: 2.5,
@@ -1868,10 +1865,10 @@ export default function OrderDetailsDrawer({
               }}
             >
               <Typography variant="subtitle1" sx={{ fontWeight: 750, color: "text.primary" }}>
-                {items[0]?.title || "Order"} · {hasSiteVisitFlow && quoteStageReached ? "Installation" : hasSiteVisitFlow ? "Site visit" : "Delivery"} schedule
+                {items[0]?.title || "Order"} · {hasSiteVisitFlow && isInstallationStage ? "Installation" : hasSiteVisitFlow ? "Site visit" : "Delivery"} schedule
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                Confirmed appointment
+                Scheduled appointment
               </Typography>
               <Box
                 sx={{
@@ -1884,25 +1881,23 @@ export default function OrderDetailsDrawer({
                 <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: "background.paper", border: `1px solid ${theme.palette.divider}` }}>
                   <Typography variant="caption" color="text.secondary">Date</Typography>
                   <Typography variant="body2" sx={{ mt: 0.4, fontWeight: 700 }}>
-                    {confirmedScheduleDate ? formatShortDate(confirmedScheduleDate) : "Date not assigned"}
+                    {scheduledDate ? formatShortDate(scheduledDate) : "Date not assigned"}
                   </Typography>
                 </Box>
                 <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: "background.paper", border: `1px solid ${theme.palette.divider}` }}>
                   <Typography variant="caption" color="text.secondary">Time</Typography>
                   <Typography variant="body2" sx={{ mt: 0.4, fontWeight: 700 }}>
-                    {confirmedScheduleTime}
+                    {scheduledTime}
                   </Typography>
                 </Box>
               </Box>
             </Box>
-          ) : canWrite &&
-            ["DRAFT", "QUOTED"].includes(trackingStatus) &&
-            targetOrderId ? (
+          ) : canWrite && workflowActions?.canConfirmSchedule && targetOrderId ? (
             <SchedulePicker
               type={hasSiteVisitFlow ? "SITE_VISIT" : "DELIVERY"}
               title={
                 hasSiteVisitFlow
-                  ? `${items[0]?.title || "Site visit"} · ${quoteStageReached ? "Installation" : "Site visit"} schedule`
+                  ? `${items[0]?.title || "Site visit"} · ${isInstallationStage ? "Installation" : "Site visit"} schedule`
                   : undefined
               }
               itemNames={items.map((item) => item.title).filter(Boolean)}
@@ -1938,7 +1933,7 @@ export default function OrderDetailsDrawer({
                   disabled={!confirmValues.slotKey || confirming}
                   sx={{ borderRadius: "8px", textTransform: "none", fontWeight: 700 }}
                 >
-                  {confirming ? "Scheduling…" : trackingStatus === "DRAFT" ? "Schedule Draft" : ORDERS.CONFIRM}
+                  {confirming ? "Scheduling…" : backendWorkflow?.schedule?.actionLabel || ORDERS.CONFIRM}
                 </Button>
               }
             />
@@ -1973,132 +1968,92 @@ export default function OrderDetailsDrawer({
                 }}
               >
                 <Typography variant="subtitle2" sx={{ fontWeight: 750, color: "text.primary" }}>
-                  Order actions
+                  Workflow Actions
                 </Typography>
 
-                {/* Inline Technician Allocation (Orders & Calendar visits) */}
-                {!hasFulfillmentGroupCards && (visit || (canWrite && targetOrderId && !isTerminalOrderStatus(trackingStatus, orderStatuses))) ? (
-                <Stack spacing={0.75}>
-                  <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700 }}>
-                    Technician allocation
-                  </Typography>
-                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
-                    <TextField
-                      select
-                      size="small"
-                      fullWidth
-                      label="Assign technician"
-                      value={selectedTechId}
-                      onChange={(e) => setSelectedTechId(e.target.value)}
-                      SelectProps={{
-                        open: technicianMenuOpen,
-                        onOpen: () => setTechnicianMenuOpen(true),
-                        onClose: () => setTechnicianMenuOpen(false),
-                      }}
-                      InputProps={{
-                        startAdornment: <EngineeringOutlined sx={{ fontSize: 17, color: "primary.main", mr: 1 }} />,
-                      }}
-                    >
-                      <MenuItem value="" disabled>
-                        Select available technician
-                      </MenuItem>
-                      {technicians.map((tech) => {
-                        const unavailable = tech.isAvailable === false || tech.isActive === false;
-                        return (
-                          <MenuItem
-                            key={tech._id}
-                            value={tech._id}
-                            disabled={unavailable}
-                            onClick={() => setTechnicianMenuOpen(false)}
-                          >
-                            {tech.name}{unavailable ? " (Unavailable)" : ""}
-                          </MenuItem>
-                        );
-                      })}
-                    </TextField>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={handleAssignTechnician}
-                      disabled={!selectedTechId || assigning || selectedTechId === refId(visit?.technician || order?.technicianId)}
-                      sx={{ minWidth: 112, borderRadius: "8px", textTransform: "none", fontWeight: 700, py: 0.95 }}
-                    >
-                      {assigning ? "Saving…" : (visit?.technician || order?.technicianId) ? "Reassign" : "Assign"}
-                    </Button>
+                {isTechnicianAssignmentStage || (canReassignTechnician && allowTechnicianReassignment) ? (
+                  <Stack spacing={0.75}>
+                    <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700 }}>
+                      {hasAssignedTechnician ? "Reassign technician" : "Assign technician"}
+                    </Typography>
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                      <TextField
+                        select
+                        size="small"
+                        fullWidth
+                        label="Technician"
+                        value={selectedTechId}
+                        onChange={(event) => setSelectedTechId(event.target.value)}
+                        disabled={!canAssignCurrentTechnician}
+                        SelectProps={{ open: technicianMenuOpen, onOpen: () => setTechnicianMenuOpen(true), onClose: () => setTechnicianMenuOpen(false) }}
+                        InputProps={{ startAdornment: <EngineeringOutlined sx={{ fontSize: 17, color: "primary.main", mr: 1 }} /> }}
+                      >
+                        <MenuItem value="" disabled>Select available technician</MenuItem>
+                        {technicians.map((tech) => {
+                          const unavailable = tech.isAvailable === false || tech.isActive === false;
+                          return <MenuItem key={tech._id} value={tech._id} disabled={unavailable}>{tech.name}{unavailable ? " (Unavailable)" : ""}</MenuItem>;
+                        })}
+                      </TextField>
+                      <Button size="small" variant="outlined" onClick={handleAssignTechnician} disabled={!canAssignCurrentTechnician || !selectedTechId || assigning || selectedTechId === refId(assignedTechnician)} sx={{ minWidth: 112, borderRadius: "8px", textTransform: "none", fontWeight: 700, py: 0.95 }}>
+                        {assigning ? "Saving…" : hasAssignedTechnician ? "Save reassignment" : "Assign"}
+                      </Button>
+                    </Stack>
                   </Stack>
-                </Stack>
+                ) : hasAssignedTechnician ? (
+                  <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: "background.paper", border: `1px solid ${theme.palette.divider}` }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                      <Stack direction="row" spacing={1} alignItems="center"><EngineeringOutlined sx={{ color: "primary.main" }} /><Box><Typography variant="caption" color="text.secondary">Assigned technician</Typography><Typography variant="body2" fontWeight={750}>{assignedTechnicianRecord?.name || "Technician assigned"}</Typography></Box></Stack>
+                      {canReassignTechnician ? <Button size="small" onClick={() => setAllowTechnicianReassignment(true)} sx={{ textTransform: "none", fontWeight: 700 }}>Reassign</Button> : null}
+                    </Stack>
+                  </Box>
                 ) : null}
 
-                {/* Inline Order Status Update */}
-                {!hasFulfillmentGroupCards && canWrite && targetOrderId && !isTerminalOrderStatus(trackingStatus, orderStatuses) ? (
-                <>
-                  {orderStatusError ? (
-                    <Alert severity="error" variant="outlined" sx={{ mb: 1 }}>
-                      {orderStatusError}
-                    </Alert>
-                  ) : null}
-                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
-                    <TextField
-                      select
-                      size="small"
-                      fullWidth
-                      label={ORDERS.CHANGE_STATUS}
-                      value={selectedStatus || trackingStatus}
-                      onChange={(e) => {
-                        statusSelectionTouched.current = true;
-                        setSelectedStatus(e.target.value);
-                        setStatusMenuOpen(false);
-                        setStatusSaveError("");
-                      }}
-                      SelectProps={{
-                        open: statusMenuOpen,
-                        onOpen: () => setStatusMenuOpen(true),
-                        onClose: () => setStatusMenuOpen(false),
-                      }}
-                      disabled={Boolean(orderStatusError) || !orderStatuses.length}
-                      InputProps={{
-                        startAdornment: <SyncOutlined sx={{ fontSize: 17, color: "primary.main", mr: 1 }} />,
-                      }}
-                    >
-                      {!currentStatusIsListed && trackingStatus ? (
-                        <MenuItem value={trackingStatus} disabled>
-                          {statusMeta.label}
-                        </MenuItem>
-                      ) : null}
-                      {visibleStatuses.map((status) => (
-                        <MenuItem key={status.code} value={status.code}>
-                          {status.label || humanize(status.code)}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={handleStatusUpdate}
-                      disabled={
-                        Boolean(orderStatusError) ||
-                        !orderStatuses.length ||
-                        !selectedStatus ||
-                        selectedStatus === trackingStatus ||
-                        statusUpdating
-                      }
-                      sx={{ minWidth: 112, borderRadius: "8px", textTransform: "none", fontWeight: 700, py: 0.95 }}
-                    >
-                      {statusUpdating ? "Updating…" : "Update"}
-                    </Button>
-                  </Stack>
-                  {statusSaveError ? (
-                    <Alert severity="error" variant="outlined" sx={{ mt: 1 }}>
-                      {statusSaveError}
-                    </Alert>
-                  ) : null}
-                </>
+                {showWorkflowStatusAction ? (
+                  <>
+                    {orderStatusError ? <Alert severity="error" variant="outlined">{orderStatusError}</Alert> : null}
+                    <Stack spacing={0.75}>
+                      <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 700 }}>Next workflow action</Typography>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                        <TextField select size="small" fullWidth label="Next status" value={selectedStatus} onChange={(event) => { setSelectedStatus(event.target.value); setStatusMenuOpen(false); setStatusSaveError(""); }} SelectProps={{ open: statusMenuOpen, onOpen: () => setStatusMenuOpen(true), onClose: () => setStatusMenuOpen(false) }} InputProps={{ startAdornment: <SyncOutlined sx={{ fontSize: 17, color: "primary.main", mr: 1 }} /> }}>
+                          <MenuItem value={nextWorkflowStatus.code}>{nextWorkflowStatus.label || humanize(nextWorkflowStatus.code)}</MenuItem>
+                        </TextField>
+                        <Button size="small" variant="outlined" onClick={handleStatusUpdate} disabled={!selectedStatus || statusUpdating} sx={{ minWidth: 112, borderRadius: "8px", textTransform: "none", fontWeight: 700, py: 0.95 }}>{statusUpdating ? "Updating…" : "Update"}</Button>
+                      </Stack>
+                    </Stack>
+                    {statusSaveError ? <Alert severity="error" variant="outlined">{statusSaveError}</Alert> : null}
+                  </>
                 ) : null}
               </Box>
             ) : null}
-
-            {/* Payment and quote details */}
+            {/* Compact read-only financial summary. All financial actions live in PaymentDrawer. */}
             {showPaymentSummary ? (
+              <Box sx={{ order: hasSiteVisitFlow ? 1 : 2, p: 2.5, borderRadius: "14px", border: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.surface?.subtle || "background.default" }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>Payment Summary</Typography>
+                  <Button size="small" variant="contained" startIcon={<PaymentsOutlined />} onClick={() => setPaymentDrawerOpen(true)} sx={{ borderRadius: "8px", textTransform: "none", fontWeight: 700 }}>{paymentSummaryAction}</Button>
+                </Stack>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" }, gap: 1.5 }}>
+                  {[["Final Amount", adjustedTotal, "primary.main"], ["Amount Paid", paidAmount, "success.main"], ...(balanceDue > 0 ? [["Balance Due", balanceDue, "warning.main"]] : [])].map(([label, value, color]) => <Box key={label}><Typography variant="caption" color="text.secondary">{label}</Typography><Typography variant="body2" fontWeight={800} color={color}>{formatCurrency(value)}</Typography></Box>)}
+                  <Box><Typography variant="caption" color="text.secondary">Payment Status</Typography><Typography variant="body2" fontWeight={800}>{displayPaymentStatus}</Typography></Box>
+                </Box>
+              </Box>
+            ) : null}
+            {isSiteVisitQuoteStage ? (
+              <Box sx={{ mt: 2, p: 2.5, borderRadius: "14px", border: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.surface?.subtle || "background.default" }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                  <Box><Typography variant="h6" sx={{ fontWeight: 750 }}>Quote Management</Typography><Typography variant="body2" color="text.secondary">Create and approve the quotation before continuing the order workflow.</Typography></Box>
+                  <Chip label="Quote stage" color="warning" variant="outlined" />
+                </Stack>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" }, gap: 1.25 }}>
+                  <TextField label="Quotation Amount (₹)" type="number" size="small" value={siteVisitQuoteInput} onChange={(event) => setSiteVisitQuoteInput(event.target.value)} inputProps={{ min: 0.01, step: "0.01" }} />
+                  <TextField label="Discount (₹)" type="number" size="small" value={discountAmount} onChange={(event) => setDiscountAmount(event.target.value)} inputProps={{ min: 0, step: "0.01" }} />
+                  <TextField label="Final Amount (₹)" size="small" value={formatCurrency(Math.max(0, Number(siteVisitQuoteInput || 0) - Number(discountAmount || 0)))} InputProps={{ readOnly: true }} />
+                </Box>
+                <TextField fullWidth multiline minRows={2} label="Remarks" size="small" value={quoteRemarks} onChange={(event) => setQuoteRemarks(event.target.value)} sx={{ mt: 1.25 }} />
+                <Button variant="contained" size="small" onClick={handleSaveSiteVisitQuote} disabled={savingSiteVisitQuote || !canEnterSiteVisitQuote || Number(siteVisitQuoteInput) <= 0 || Number(discountAmount) < 0 || Number(discountAmount) > Number(siteVisitQuoteInput)} sx={{ mt: 1.5, borderRadius: "8px", textTransform: "none", fontWeight: 700 }}>{savingSiteVisitQuote ? "Saving…" : "Generate Quote"}</Button>
+              </Box>
+            ) : null}
+            {false && showPaymentSummary ? (
               <Box
                 sx={{
                   order: hasSiteVisitFlow ? 1 : 2,
@@ -2113,49 +2068,43 @@ export default function OrderDetailsDrawer({
                 }}
               >
                 {hasSiteVisitFlow && !hasSavedSiteVisitQuote ? (
-                  canEnterSiteVisitQuote ? (
-                    <Stack spacing={1.25}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>
-                        Site-visit quote
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Enter the final quote amount to continue with payment tracking.
-                      </Typography>
-                      <TextField
-                        label="Quote amount (₹)"
-                        variant="outlined"
-                        type="number"
-                        size="small"
-                        InputLabelProps={{ shrink: true }}
-                        value={siteVisitQuoteInput}
-                        onChange={(event) => setSiteVisitQuoteInput(event.target.value)}
-                        inputProps={{
-                          min: 0.01,
-                          step: "0.01",
-                          onWheel: (event) => event.currentTarget.blur(),
-                        }}
-                        sx={{
-                          "& input[type=number]": { MozAppearance: "textfield" },
-                          "& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button": {
-                            WebkitAppearance: "none",
-                            margin: 0,
-                          },
-                        }}
-                      />
-                      <Button
-                        variant="contained"
-                        size="small"
-                        onClick={handleSaveSiteVisitQuote}
-                        disabled={savingSiteVisitQuote || !Number.isFinite(Number(siteVisitQuoteInput)) || Number(siteVisitQuoteInput) <= 0}
-                      >
-                        {savingSiteVisitQuote ? "Saving…" : "Save quote"}
-                      </Button>
-                    </Stack>
-                  ) : (
-                    <Alert severity="info" variant="outlined">
-                      The site-visit quote has not been recorded yet.
-                    </Alert>
-                  )
+                  <Stack spacing={1.25}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>
+                      Site-visit quote
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Enter the final quote amount to continue with payment tracking.
+                    </Typography>
+                    <TextField
+                      label="Quote amount (₹)"
+                      variant="outlined"
+                      type="number"
+                      size="small"
+                      InputLabelProps={{ shrink: true }}
+                      value={siteVisitQuoteInput}
+                      onChange={(event) => setSiteVisitQuoteInput(event.target.value)}
+                      inputProps={{
+                        min: 0.01,
+                        step: "0.01",
+                        onWheel: (event) => event.currentTarget.blur(),
+                      }}
+                      sx={{
+                        "& input[type=number]": { MozAppearance: "textfield" },
+                        "& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button": {
+                          WebkitAppearance: "none",
+                          margin: 0,
+                        },
+                      }}
+                    />
+                    <Button
+                      variant="contained"
+                      size="small"
+                      onClick={handleSaveSiteVisitQuote}
+                      disabled={savingSiteVisitQuote || !Number.isFinite(Number(siteVisitQuoteInput)) || Number(siteVisitQuoteInput) <= 0}
+                    >
+                      {savingSiteVisitQuote ? "Saving…" : "Save quote"}
+                    </Button>
+                  </Stack>
                 ) : (
                   <>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -2212,7 +2161,7 @@ export default function OrderDetailsDrawer({
                   </Typography>
                 </Stack>
 
-                {canWrite && targetOrderId && !isFullyPaid && !isCancelledOrder ? (
+                {canAdjustPayment ? (
                   <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
                     <TextField
                       label="Discount"
@@ -2255,6 +2204,7 @@ export default function OrderDetailsDrawer({
                     </Typography>
                   </Stack>
                 ) : null}
+
               </Stack>
 
               {showRefundStatus ? (
@@ -2277,7 +2227,7 @@ export default function OrderDetailsDrawer({
                         {formatCurrency(paidAmount)}
                       </Typography>
                     </Stack>
-                    {canWrite && targetOrderId ? (
+                    {canRefund ? (
                       <TextField
                         select
                         label="Status"
@@ -2288,14 +2238,13 @@ export default function OrderDetailsDrawer({
                         disabled={savingRefundStatus}
                         sx={{ minWidth: 0 }}
                       >
-                        <MenuItem value="PENDING">Pending</MenuItem>
-                        <MenuItem value="PROCESSED">Refunded</MenuItem>
+                        {(backendWorkflow?.payment?.allowedRefundStatuses || []).map((status) => <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>)}
                       </TextField>
                     ) : (
                       <Chip
                         size="small"
-                        label={refundStatus === "PROCESSED" ? "Refunded" : "Pending"}
-                        color={refundStatus === "PROCESSED" ? "success" : "warning"}
+                        label={backendWorkflow?.payment?.refundStatusLabel || ""}
+                        color={backendWorkflow?.payment?.isRefunded ? "success" : "warning"}
                         variant="outlined"
                         sx={{ justifySelf: "start" }}
                       />
@@ -2330,7 +2279,7 @@ export default function OrderDetailsDrawer({
                 </Box>
               ) : null}
 
-              {canCollectPayment && targetOrderId && balanceDue > 0 && canWrite && !isCancelledOrder ? (
+              {canCollectPayment && targetOrderId && balanceDue > 0 && !isCancelledOrder ? (
                 <Box sx={{ mt: 0.5, p: 1.5, borderRadius: "10px", border: `1px solid ${theme.palette.divider}` }}>
                   <Typography variant="caption" fontWeight={750}>Collect next installment</Typography>
                   <Stack spacing={1} sx={{ mt: 1 }}>
@@ -2384,6 +2333,51 @@ export default function OrderDetailsDrawer({
         </Box>
       </Drawer>
 
+      <PaymentDrawer
+        open={paymentDrawerOpen && canReadPayments}
+        onClose={() => setPaymentDrawerOpen(false)}
+        order={order}
+        orderNumber={orderNumber}
+        theme={theme}
+        targetOrderId={targetOrderId}
+        hasSiteVisitFlow={hasSiteVisitFlow}
+        hasSavedSiteVisitQuote={hasSavedSiteVisitQuote}
+        canEnterSiteVisitQuote={canEnterSiteVisitQuote}
+        canCollectPayment={canCollectPayment}
+        canRefund={canRefund}
+        isFullyPaid={isFullyPaid}
+        siteVisitQuoteInput={siteVisitQuoteInput}
+        setSiteVisitQuoteInput={setSiteVisitQuoteInput}
+        savingSiteVisitQuote={savingSiteVisitQuote}
+        handleSaveSiteVisitQuote={handleSaveSiteVisitQuote}
+        invoiceObj={invoiceObj}
+        payments={payments}
+        paymentMethods={paymentMethods}
+        paidAmount={paidAmount}
+        adjustedTotal={adjustedTotal}
+        balanceDue={balanceDue}
+        discountAmount={discountAmount}
+        setDiscountAmount={setDiscountAmount}
+        discountValue={discountValue}
+        canAdjustPayment={canAdjustPayment}
+        savingAdjustments={savingAdjustments}
+        handleSaveAdjustments={handleSaveAdjustments}
+        installmentAmount={installmentAmount}
+        setInstallmentAmount={setInstallmentAmount}
+        installmentMethod={installmentMethod}
+        setInstallmentMethod={setInstallmentMethod}
+        installmentReference={installmentReference}
+        setInstallmentReference={setInstallmentReference}
+        recordingPayment={recordingPayment}
+        handleRecordPayment={handleRecordPayment}
+        refundStatus={refundStatus}
+        showRefundStatus={showRefundStatus}
+        savingRefundStatus={savingRefundStatus}
+        handleRefundStatusChange={handleRefundStatusChange}
+        displayPaymentStatus={displayPaymentStatus}
+        isCancelledOrder={isCancelledOrder}
+      />
+
       {/* Printable Invoice Preview */}
       <Dialog
         open={invoicePreviewOpen}
@@ -2391,7 +2385,8 @@ export default function OrderDetailsDrawer({
         fullWidth
         maxWidth="md"
         scroll="paper"
-        PaperProps={{ sx: { maxHeight: "calc(100% - 32px)", bgcolor: "background.default" } }}
+        sx={{ "& .MuiDialog-container": { alignItems: "flex-start", py: 2 }, "& .MuiDialog-paper": { width: "min(900px, calc(100% - 32px))", maxWidth: "900px", maxHeight: "calc(100% - 32px)", m: 0 } }}
+        PaperProps={{ sx: { maxHeight: "calc(100% - 32px)", bgcolor: "background.default", overflow: "hidden" } }}
       >
         <DialogTitle
           className="invoice-preview-no-print"
@@ -2402,7 +2397,7 @@ export default function OrderDetailsDrawer({
             <Close />
           </IconButton>
         </DialogTitle>
-        <DialogContent dividers sx={{ p: { xs: 1, sm: 2 }, bgcolor: "grey.100" }}>
+        <DialogContent dividers sx={{ p: 1, bgcolor: "grey.100", overflow: "auto", display: "block", textAlign: "left" }}>
           <InvoicePreview
             order={{ ...order, orderNumber, status: trackingStatus }}
             invoice={invoiceObj}

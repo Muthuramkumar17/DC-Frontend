@@ -4,6 +4,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -11,7 +12,6 @@ import { createProductVariant, getProductTree, listMaster, removeProductVariant,
 import { useNotifier } from "../../context/NotifierContext.jsx";
 import { formatCurrency, idOf } from "../../utils/format.js";
 import PageHeader from "../common/PageHeader.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { PageStack } from "../../theme/styles/common.styles.js";
 import { usePermission } from "../../hooks/usePermission.js";
@@ -245,7 +245,23 @@ const ProductVariants = ({ productId }) => {
         title={product?.productName || product?.name || "Product variants"}
         actions={<Button onClick={() => navigate("/catalog/products")}>Back to products</Button>}
       />
-      {loading ? <Loader /> : null}
+      {loading ? (
+        <>
+          <Paper sx={{ p: { xs: 2, sm: 3 } }}>
+            <Stack spacing={2}>
+              <Skeleton variant="text" width="32%" height={32} />
+              <Skeleton variant="text" width="68%" />
+              <Skeleton variant="rounded" height={40} />
+              <Skeleton variant="rounded" height={40} />
+              <Skeleton variant="rounded" height={40} />
+            </Stack>
+          </Paper>
+          <Stack spacing={1.5}>
+            <Skeleton variant="text" width="28%" height={32} />
+            {[0, 1, 2].map((index) => <Skeleton key={index} variant="rounded" height={104} />)}
+          </Stack>
+        </>
+      ) : null}
       {loadError ? <Alert severity="error">{loadError}<Button onClick={load}>Retry</Button></Alert> : null}
       {!loading && !loadError && product ? (
         <>

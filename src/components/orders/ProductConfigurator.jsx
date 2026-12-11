@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Alert from "@mui/material/Alert";
+import Skeleton from "@mui/material/Skeleton";
 import Box from "@mui/material/Box";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
@@ -186,7 +187,7 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
             <QuantityStepper value={quantity} onChange={onQuantityChange} size={40} />
           </Stack>
         ) : null}
-        {loading ? <Alert severity="info">Loading product options…</Alert> : null}
+        {loading ? <Skeleton variant="rounded" height={56} /> : null}
         {loadError ? <Alert severity="error">{loadError}</Alert> : null}
         {!loading && !loadError && product && hasNoOptions ? (
           <Alert
@@ -216,7 +217,13 @@ const ProductConfigurator = ({ products, productId, variantId, bookingType, quan
           {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
         </TextField>
       ) : null}
-      {loading ? <Alert severity="info" sx={{ gridColumn: "1 / -1" }}>Loading product options…</Alert> : null}
+      {loading ? (
+        <>
+          <Skeleton variant="text" width="38%" sx={{ gridColumn: "1 / -1" }} />
+          <Skeleton variant="rounded" height={52} />
+          <Skeleton variant="rounded" height={52} />
+        </>
+      ) : null}
       {loadError ? <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>{loadError}</Alert> : null}
       {!loading && !loadError && product && hasNoOptions ? (
       <Alert

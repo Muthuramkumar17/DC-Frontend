@@ -16,6 +16,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
+import { PERMISSION_MODULES } from "../../constants/permissions.js";
 import { listMaster, setMasterActive } from "../../services/api.js";
 import { usePermission } from "../../hooks/usePermission.js";
 import { PageStack } from "../../theme/styles/common.styles.js";
@@ -34,7 +35,7 @@ export default function RolePermissionsPage() {
   const canSave = canWrite("ROLES");
   const [roles, setRoles] = useState([]);
   const [roleId, setRoleId] = useState("");
-  const [capabilitiesState, setCapabilitiesState] = useState({});
+  const [permissionsState, setPermissionsState] = useState({});
   const [saved, setSaved] = useState(true);
   const [message, setMessage] = useState("");
 
@@ -51,25 +52,42 @@ export default function RolePermissionsPage() {
   useEffect(() => {
     const role = roles.find((item) => item._id === roleId);
     if (!role) return;
-    setCapabilitiesState(Object.fromEntries(capabilities.map((key) => [key, role[key] === true])));
+    setPermissionsState(
+      Object.fromEntries(
+        PERMISSION_MODULES.map(({ key }) => [
+          key,
+          Object.fromEntries(
+            capabilities.map((capability) => [
+              capability,
+              role.permissions?.[key]?.[capability] === true,
+            ]),
+          ),
+        ]),
+      ),
+    );
     setSaved(true);
   }, [roleId, roles]);
 
-  const change = (key, value) => {
-    setCapabilitiesState((current) => ({ ...current, [key]: value }));
+  const change = (module, key, value) => {
+    setPermissionsState((current) => ({
+      ...current,
+      [module]: { ...current[module], [key]: value },
+    }));
     setSaved(false);
   };
 
   const save = async () => {
     if (!roleId) return;
     try {
-      const result = await setMasterActive("roles", roleId, capabilitiesState);
+      const result = await setMasterActive("roles", roleId, {
+        permissions: permissionsState,
+      });
       const updated = result.data || result;
       setRoles((current) =>
         current.map((role) => (role._id === roleId ? { ...role, ...updated } : role))
       );
       setSaved(true);
-      setMessage("Role capabilities saved.");
+      setMessage("Role permissions saved.");
     } catch (error) {
       setMessage(error.message || "Unable to save role capabilities.");
     }
@@ -173,58 +191,56 @@ export default function RolePermissionsPage() {
               {selectedRole.roleName}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Toggle the capabilities this role grants to its members.
+              Set the modules and actions available to members of this role.
             </Typography>
           </Box>
           <Divider />
           <Stack sx={{ p: 2.5 }} gap={1}>
-            {capabilities.map((key) => {
-              const meta = capabilityMeta[key];
-              return (
-                <Box
-                  key={key}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    px: 2,
-                    py: 1.25,
-                    borderRadius: 1.5,
-                    border: 1,
-                    borderColor: capabilitiesState[key] ? "primary.light" : "divider",
-                    bgcolor: capabilitiesState[key] ? "action.selected" : "background.paper",
-                    transition: "background-color 160ms ease, border-color 160ms ease",
-                  }}
-                >
-                  <Stack direction="row" alignItems="center" gap={1.5}>
-                    <Chip
-                      label={meta.label}
-                      size="small"
-                      color={capabilitiesState[key] ? meta.color : "default"}
-                      sx={{ fontWeight: 700, minWidth: 68, justifyContent: "center" }}
-                    />
-                    <Typography variant="body2" color="text.secondary">
-                      {key === "canView"   && "Users with this role can read records"}
-                      {key === "canCreate" && "Users with this role can create new records"}
-                      {key === "canUpdate" && "Users with this role can edit existing records"}
-                      {key === "canDelete" && "Users with this role can deactivate or remove records"}
-                    </Typography>
-                  </Stack>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={capabilitiesState[key] === true}
-                        disabled={!canSave}
-                        onChange={(e) => change(key, e.target.checked)}
-                        color="primary"
+            {PERMISSION_MODULES.map(({ key: module, label }) => (
+              <Box
+                key={module}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 1,
+                  px: 2,
+                  py: 1.25,
+                  borderRadius: 1.5,
+                  border: 1,
+                  borderColor: "divider",
+                  bgcolor: "background.paper",
+                }}
+              >
+                <Typography variant="body2" fontWeight={700} sx={{ minWidth: 180 }}>
+                  {label}
+                </Typography>
+                <Stack direction="row" flexWrap="wrap" gap={{ xs: 0.5, sm: 1 }}>
+                  {capabilities.map((capability) => {
+                    const meta = capabilityMeta[capability];
+                    return (
+                      <FormControlLabel
+                        key={capability}
+                        control={
+                          <Switch
+                            size="small"
+                            checked={permissionsState[module]?.[capability] === true}
+                            disabled={!canSave}
+                            onChange={(event) =>
+                              change(module, capability, event.target.checked)
+                            }
+                            color="primary"
+                          />
+                        }
+                        label={meta.label}
+                        sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: "0.75rem" } }}
                       />
-                    }
-                    label=""
-                    sx={{ m: 0 }}
-                  />
-                </Box>
-              );
-            })}
+                    );
+                  })}
+                </Stack>
+              </Box>
+            ))}
           </Stack>
           {!saved ? (
             <>

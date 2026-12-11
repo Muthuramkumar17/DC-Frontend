@@ -4,7 +4,7 @@
  *
  * Layout:
  *   1. Customer + Delivery address (side by side on md+)
- *   2. Order cart (read-only CartPanel)
+ *   2. Order cart with product removal
  *   3. Payment section
  *      a. Status choice  → Pay Later | Paid in Advance
  *      b. If PAID: method tiles + amount received + transaction ref
@@ -29,10 +29,7 @@ import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
 import HourglassTopRounded from "@mui/icons-material/HourglassTopRounded";
 import LockClockOutlined from "@mui/icons-material/LockClockOutlined";
 import EventAvailableOutlined from "@mui/icons-material/EventAvailableOutlined";
-import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
 import ArrowBackRounded from "@mui/icons-material/ArrowBackRounded";
-import { useNavigate } from "react-router-dom";
-import { ROUTES } from "../../constants/routes.js";
 
 import { CartPanel } from "./CartPanel.jsx";
 import { formatCurrency } from "../../utils/format.js";
@@ -185,6 +182,7 @@ const SectionLabel = ({ children }) => (
  * @param {Function} props.onTransactionRefChange - (value) => void
  * @param {Function} props.onEditCustomer     - () => void
  * @param {Function} props.onEditItems        - () => void
+ * @param {Function} props.onRemoveItem       - (itemId) => void
  * @param {ReactNode} props.scheduleSection   - JSX for delivery schedule picker, passed from parent
  */
 export const ReviewStep = ({
@@ -206,10 +204,10 @@ export const ReviewStep = ({
   onApplyDiscount,
   onEditCustomer,
   onEditItems,
+  onRemoveItem,
   scheduleSection,
 }) => {
   const theme = useTheme();
-  const navigate = useNavigate();
 
   const addressLine = [address.doorNo, address.apartmentName, address.street, address.area]
     .filter(Boolean)
@@ -230,34 +228,16 @@ export const ReviewStep = ({
   return (
     <Stack spacing={3}>
       {/* ── Page heading ─────────────────────────────────────────── */}
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" flexWrap="wrap" gap={1.5}>
-        <Box>
-          <Typography variant="h3" fontWeight={700} sx={{ mb: 0.5 }}>
-            Review & confirm
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {isSiteVisitOrder
-              ? "Confirm order details and schedule the site visit."
-              : "Confirm order details, choose payment, then schedule delivery."}
-          </Typography>
-        </Box>
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<OpenInNewRounded fontSize="small" />}
-          onClick={() => navigate(ROUTES.ORDERS)}
-          sx={{
-            borderRadius: "8px",
-            fontWeight: 600,
-            textTransform: "none",
-            borderColor: "divider",
-            color: "text.primary",
-            "&:hover": { borderColor: "primary.main", bgcolor: alpha(theme.palette.primary.main, 0.04) },
-          }}
-        >
-          View / Edit in Orders
-        </Button>
-      </Stack>
+      <Box>
+        <Typography variant="h5" fontWeight={700} sx={{ mb: 0.5 }}>
+          Review & confirm
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {isSiteVisitOrder
+            ? "Confirm order details and schedule the site visit."
+            : "Confirm order details, choose payment, then schedule delivery."}
+        </Typography>
+      </Box>
 
       {/* ── 1. Customer + Address ─────────────────────────────────── */}
       <Box
@@ -311,14 +291,15 @@ export const ReviewStep = ({
           </Typography>
           {onEditItems ? (
             <Button size="small" onClick={onEditItems} sx={{ fontWeight: 600 }}>
-              Edit products
+              Add Products
             </Button>
           ) : null}
         </Stack>
         <CartPanel
           items={items}
           totals={totals}
-          readOnly
+          onRemove={onRemoveItem}
+          removeAtRowEnd
           hidePendingPrice
           hideTotal={paymentStatus === "PAID" || paymentStatus === "PARTIAL"}
         />

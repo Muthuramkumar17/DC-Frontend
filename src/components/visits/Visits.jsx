@@ -7,16 +7,16 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
-import { COMMON, VISIT_STATUSES, VISIT_TYPES, VISITS } from "../../constants/Content.js";
+import { COMMON, VISIT_TYPES, VISITS } from "../../constants/Content.js";
 import {
-  allocateVisit,
   cancelVisit,
   completeVisit,
   listMyVisits,
   listTechnicians,
   listVisits,
-  reassignVisit,
+  listOrderStatuses,
   startVisit,
+  updateOrderFulfillmentGroup,
 } from "../../services/api.js";
 import { useApi } from "../../hooks/useApi.js";
 import { usePermission } from "../../hooks/usePermission.js";
@@ -25,7 +25,7 @@ import { useNotifier } from "../../context/NotifierContext.jsx";
 import { formatDateTime, humanize, todayIstDate } from "../../utils/format.js";
 import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
-import Loader from "../common/Loader.jsx";
+import Skeleton from "@mui/material/Skeleton";
 import EmptyState from "../common/EmptyState.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import FormDialog from "../common/FormDialog.jsx";
@@ -52,8 +52,9 @@ const SITE_FIELDS = [
 /** Shared visit actions for list and my-visits. */
 const useVisitActions = (reload) => {
   const { notify } = useNotifier();
-  const { canWrite: canWritePermission, isTechnician } = usePermission();
-  const canWrite = canWritePermission(PERMISSION_MODULE.VISITS);
+  const { canUpdate } = usePermission();
+  const canWrite = canUpdate(PERMISSION_MODULE.VISITS);
+  const canManageAllocation = canUpdate(PERMISSION_MODULE.TECHNICIAN_ALLOCATION);
   const [completeRow, setCompleteRow] = useState(null);
   const [cancelRow, setCancelRow] = useState(null);
   const [reason, setReason] = useState("");
@@ -75,35 +76,46 @@ const useVisitActions = (reload) => {
       id: "start",
       label: VISITS.START,
       require: "write",
-      hidden: (row) => row.status !== "PENDING",
-      onClick: (row) => run(() => startVisit(row._id)),
+      hidden: (row) => !row.allowedActions?.canStartVisit,
+      onClick: (row) => {
+        const nextStep = row.workflow?.allowedNextSteps?.find((step) => step.action === "START_VISIT");
+        return run(() => startVisit(row._id, {
+          status: nextStep?.code,
+          expectedVersion: row.workflow?.version,
+          scheduleGroupKey: row.scheduleGroupKey,
+          visitType: row.visitType,
+        }));
+      },
     },
     {
       id: "complete",
       label: VISITS.COMPLETE,
       require: "write",
-      hidden: (row) => row.status !== "IN_PROGRESS",
+      hidden: (row) => !row.allowedActions?.canCompleteVisit,
       onClick: setCompleteRow,
     },
     {
       id: "cancel",
       label: VISITS.CANCEL,
       require: "write",
-      hidden: (row) => row.status === "COMPLETED" || row.status === "CANCELLED",
+      hidden: (row) => !row.allowedActions?.canCancel,
       onClick: setCancelRow,
     },
     {
       id: "allocate",
       label: VISITS.ALLOCATE,
-      require: "write",
-      hidden: (row) => row.isAllocated !== false && row.technician,
-      onClick: (row) => run(() => allocateVisit(row._id, {})),
+      require: "allocation",
+      hidden: (row) => !row.allowedActions?.canAssignTechnician || Boolean(row.technician),
+      onClick: (row) => {
+        setIsReassign(false);
+        setTechRow(row);
+      },
     },
     {
       id: "reassign",
       label: VISITS.REASSIGN,
-      require: "write",
-      hidden: (row) => row.status === "COMPLETED" || row.status === "CANCELLED",
+      require: "allocation",
+      hidden: (row) => !row.allowedActions?.canAssignTechnician,
       onClick: (row) => {
         setIsReassign(true);
         setTechRow(row);
@@ -119,7 +131,14 @@ const useVisitActions = (reload) => {
         fields={completeRow?.visitType === "SITE_VISIT" ? SITE_FIELDS : []}
         onClose={() => setCompleteRow(null)}
         onSubmit={async (body) => {
-          await completeVisit(completeRow._id, body);
+          const nextStep = completeRow.workflow?.allowedNextSteps?.find((step) => step.action === "COMPLETE_VISIT");
+          await completeVisit(completeRow._id, {
+            ...body,
+            status: nextStep?.code,
+            expectedVersion: completeRow.workflow?.version,
+            scheduleGroupKey: completeRow.scheduleGroupKey,
+            visitType: completeRow.visitType,
+          });
           notify({ severity: "success", message: COMMON.SUCCESS });
           setCompleteRow(null);
           reload();
@@ -131,20 +150,32 @@ const useVisitActions = (reload) => {
         body={VISITS.REASON}
         onClose={() => setCancelRow(null)}
         onConfirm={() => {
-          run(() => cancelVisit(cancelRow._id, { cancelReason: reason }));
+          run(() => cancelVisit(cancelRow._id, {
+            reason,
+            note: reason,
+            status: cancelRow.workflow?.allowedActions?.cancelStatus,
+            expectedVersion: cancelRow.workflow?.version,
+            scheduleGroupKey: cancelRow.scheduleGroupKey,
+            visitType: cancelRow.visitType,
+          }));
           setCancelRow(null);
         }}
       >
         <TextField label={VISITS.REASON} value={reason} onChange={(event) => setReason(event.target.value)} />
       </ConfirmDialog>
       <FormDialog
-        open={Boolean(techRow) && isReassign}
-        title={VISITS.REASSIGN}
+        open={Boolean(techRow)}
+        title={isReassign ? VISITS.REASSIGN : VISITS.ALLOCATE}
         fields={[{ name: "technicianId", label: VISITS.TECHNICIAN, type: "select", ref: "technicians", required: true }]}
         extraOptions={{}}
         onClose={() => setTechRow(null)}
         onSubmit={async (body) => {
-          await reassignVisit(techRow._id, body);
+          await updateOrderFulfillmentGroup(
+            techRow._id,
+            techRow.scheduleGroupKey,
+            { ...body, expectedVersion: techRow.workflow?.version },
+            techRow.visitType === "SITE_VISIT" ? "SITE_VISIT" : "DELIVERY",
+          );
           notify({ severity: "success", message: COMMON.SUCCESS });
           setTechRow(null);
           reload();
@@ -153,7 +184,13 @@ const useVisitActions = (reload) => {
     </>
   );
 
-  return { actions: isTechnician ? actions.filter((action) => ["start", "complete"].includes(action.id)) : actions, dialogs, canWrite };
+  return {
+    actions: actions.filter((action) =>
+      action.require === "allocation" ? canManageAllocation : canWrite,
+    ),
+    dialogs,
+    canWrite: canWrite || canManageAllocation,
+  };
 };
 
 /** Filterable operations visit list. */
@@ -164,7 +201,13 @@ export const Visits = () => {
   const [status, setStatus] = useState("");
   const [visitType, setVisitType] = useState("");
   const [technician, setTechnician] = useState("");
-  const techQuery = useApi(() => listTechnicians({ limit: 100 }), []);
+  const { canRead } = usePermission();
+  const canViewTechnicians = canRead(PERMISSION_MODULE.TECHNICIANS);
+  const techQuery = useApi(
+    () => canViewTechnicians ? listTechnicians({ limit: 100 }) : Promise.resolve({ data: [] }),
+    [canViewTechnicians],
+  );
+  const statusQuery = useApi(() => listOrderStatuses(), []);
   const { data, meta, isLoading, error, reload } = useApi(
     () => listVisits({ page, limit, date, status, visitType, technician }),
     [page, limit, date, status, visitType, technician]
@@ -178,8 +221,8 @@ export const Visits = () => {
         <TextField type="date" label={VISITS.DATE} value={date} onChange={(event) => setDate(event.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField select label={VISITS.STATUS} value={status} onChange={(event) => setStatus(event.target.value)}>
           <MenuItem value="">All</MenuItem>
-          {VISIT_STATUSES.map((code) => (
-            <MenuItem key={code} value={code}>{humanize(code)}</MenuItem>
+          {(statusQuery.data || []).filter((status) => status.trackingSteps?.length).map((status) => (
+            <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>
           ))}
         </TextField>
         <TextField select label={VISITS.TYPE} value={visitType} onChange={(event) => setVisitType(event.target.value)}>
@@ -188,25 +231,25 @@ export const Visits = () => {
             <MenuItem key={code} value={code}>{humanize(code)}</MenuItem>
           ))}
         </TextField>
-        <GrowBox>
+        {canViewTechnicians ? <GrowBox>
           <TextField select label={VISITS.TECHNICIAN} value={technician} onChange={(event) => setTechnician(event.target.value)}>
             <MenuItem value="">All</MenuItem>
             {(techQuery.data || []).map((row) => (
               <MenuItem key={row._id} value={row._id}>{row.name}</MenuItem>
             ))}
           </TextField>
-        </GrowBox>
+        </GrowBox> : null}
       </FilterBar>
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
-      {isLoading ? <Loader /> : null}
       {!isLoading && !(data || []).length ? <EmptyState message={VISITS.EMPTY} /> : null}
-      {!isLoading && (data || []).length ? (
+      {(isLoading || (data || []).length > 0) ? (
         <DataTable
           columns={[
             ...VISITS.COLUMNS,
             { key: "isAllocated", label: VISITS.UNALLOCATED, boolean: true },
           ]}
-          rows={(data || []).map((row) => ({ ...row, isAllocated: row.isAllocated !== false && Boolean(row.technician || row.isAllocated) }))}
+          rows={data || []}
+          loading={isLoading}
           meta={meta}
           onPageChange={(next, nextLimit) => {
             setPage(next);
@@ -223,21 +266,27 @@ export const Visits = () => {
 
 /** Card list of visits assigned to the signed-in technician. */
 export const MyVisits = ({ history = false }) => {
-  const { data, isLoading, error, reload } = useApi(() => listMyVisits({ limit: 50, status: history ? "COMPLETED" : undefined }), [history]);
+  const { data, isLoading, error, reload } = useApi(  () => listMyVisits({ limit: 50, workflowGroup: history ? "COMPLETED" : undefined }), [history]);
   const { actions, dialogs } = useVisitActions(reload);
 
   return (
     <PageStack>
       <PageHeader title={history ? "Visit history" : VISITS.MY_TITLE} />
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
-      {isLoading ? <Loader /> : null}
       {!isLoading && !(data || []).length ? <EmptyState message={history ? "No completed visits are available yet." : "No visits are assigned to you today."} /> : null}
+      {isLoading ? [0, 1, 2].map((index) => (
+        <VisitCard key={`loading-${index}`} elevation={1}>
+          <Skeleton variant="text" width="32%" />
+          <Skeleton variant="text" width="62%" />
+          <Skeleton variant="text" width="45%" />
+        </VisitCard>
+      )) : null}
       {(data || []).map((visit) => (
         <VisitCard key={visit._id} elevation={1}>
           <FlagChipWrap>
             <StatusChip code={visit.visitType} />
-            <StatusChip code={visit.status} />
-            {visit.isAllocated === false ? <StatusChip code="PENDING" label={VISITS.UNALLOCATED} /> : null}
+            <StatusChip code={visit.status} label={visit.workflow?.displayStatus?.label} tone={visit.workflow?.displayStatus?.tone} />
+            {visit.isAllocated === false ? <StatusChip label={VISITS.UNALLOCATED} tone="neutral" /> : null}
           </FlagChipWrap>
           <Typography variant="h4">{visit.customer?.fullName}</Typography>
           <Typography variant="body2">{formatDateTime(visit.scheduledStart)}</Typography>

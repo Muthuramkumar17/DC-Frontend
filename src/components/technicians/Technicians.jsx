@@ -9,6 +9,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Switch from "@mui/material/Switch";
+import Skeleton from "@mui/material/Skeleton";
 import { COMMON, CONFIRM, TECHNICIANS } from "../../constants/Content.js";
 import {
   createTechnician,
@@ -29,7 +30,6 @@ import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
 import FormDialog from "../common/FormDialog.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { ErrorBanner, FilterBar, FormStack, GrowBox, PageStack } from "../../theme/styles/common.styles.js";
 import Dialog from "@mui/material/Dialog";
@@ -203,8 +203,10 @@ const SkillsDialog = ({ technician, onClose, onSaved }) => {
 
 /** Technician directory. */
 export const Technicians = () => {
-  const { canWrite: canWritePermission, canDelete: canDeletePermission } = usePermission();
+  const { canWrite: canWritePermission, canDelete: canDeletePermission, canCreate, canUpdate } = usePermission();
   const canWrite = canWritePermission(PERMISSION_MODULE.TECHNICIANS);
+  const canCreateTechnicians = canCreate(PERMISSION_MODULE.TECHNICIANS);
+  const canUpdateTechnicians = canUpdate(PERMISSION_MODULE.TECHNICIANS);
   const canDelete = canDeletePermission(PERMISSION_MODULE.TECHNICIANS);
   const { notify } = useNotifier();
   const [page, setPage] = useState(1);
@@ -248,7 +250,7 @@ export const Technicians = () => {
       <PageHeader
         title={TECHNICIANS.TITLE}
         actions={
-          canWrite ? (
+          canCreateTechnicians ? (
             <Button variant="contained" onClick={() => setEditor({})}>
               {TECHNICIANS.NEW}
             </Button>
@@ -261,12 +263,12 @@ export const Technicians = () => {
         </GrowBox>
       </FilterBar>
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
-      {isLoading ? <Loader /> : null}
       {!isLoading && !(data || []).length ? <EmptyState message={TECHNICIANS.EMPTY} /> : null}
-      {!isLoading && (data || []).length ? (
+      {(isLoading || (data || []).length > 0) ? (
         <DataTable
           columns={TECHNICIANS.COLUMNS}
           rows={data || []}
+          loading={isLoading}
           meta={meta}
           onPageChange={(next, nextLimit) => {
             setPage(next);
@@ -275,7 +277,8 @@ export const Technicians = () => {
           canWrite={canWrite}
           canDelete={canDelete}
           actions={[
-            { id: "edit", label: COMMON.EDIT, require: "write", onClick: setEditor },
+            { id: "edit", label: COMMON.EDIT, require: "write", onClick: setEditor, hidden: () => !canUpdateTechnicians },
+            { id: "skills", label: TECHNICIANS.SKILLS, require: "write", onClick: setSkillsFor, hidden: () => !canUpdateTechnicians },
             { id: "remove", label: COMMON.DELETE, require: "delete", onClick: setRemoveRow },
           ]}
         />
@@ -347,7 +350,13 @@ export const TechnicianAvailability = () => {
     <PageStack>
       <PageHeader title="Availability" />
       {query.error ? <ErrorPanel error={query.error} onRetry={query.reload} /> : null}
-      {query.isLoading ? <Loader /> : null}
+      {query.isLoading ? (
+        <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+          <Skeleton variant="text" width="36%" height={40} />
+          <Skeleton variant="text" width="64%" />
+          <Skeleton variant="rounded" width={140} height={36} sx={{ mt: 2 }} />
+        </Box>
+      ) : null}
       {!query.isLoading && query.data ? (
         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
           <Typography variant="h3">{query.data.name}</Typography>

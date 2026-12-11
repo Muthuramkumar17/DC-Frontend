@@ -17,8 +17,7 @@ import Divider from "@mui/material/Divider";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { LOGIN } from "../../constants/Content.js";
-import { getRoleHomeRoute } from "../../constants/routes.js";
-import { USER_ROLE } from "../../constants/permissions.js";
+import { getPermissionHomeRoute } from "../../constants/routes.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import jollyLogo from "../../assets/logo/Jollydark.png";
 
@@ -39,19 +38,8 @@ const Login = () => {
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const isAdmin = location.pathname.startsWith("/admin");
-  const isStaff = location.pathname.startsWith("/staff");
-  const isTechnician = location.pathname.startsWith("/technician");
-  const portalLabel = isAdmin
-    ? "Admin Portal"
-    : isStaff
-      ? "Staff Portal"
-      : isTechnician
-        ? "Technician Portal"
-        : "Sign In";
-
   if (isReady && isAuthenticated) {
-    return <Navigate to={getRoleHomeRoute(user?.roleId?.roleName)} replace />;
+    return <Navigate to={getPermissionHomeRoute(user?.roleId?.permissions)} replace />;
   }
 
   const handleSubmit = async (e) => {
@@ -61,16 +49,15 @@ const Login = () => {
     setError("");
     try {
       const loggedUser = await login(email, password);
-      const roleName = loggedUser?.roleId?.roleName;
       const requested = location.state?.from?.pathname;
       const safeRequested =
         requested?.startsWith("/") &&
         !requested.startsWith("//") &&
         !requested.includes("://");
       navigate(
-        safeRequested && Object.values(USER_ROLE).includes(roleName)
+        safeRequested
           ? requested
-          : getRoleHomeRoute(roleName),
+          : getPermissionHomeRoute(loggedUser?.roleId?.permissions),
         { replace: true }
       );
     } catch {
@@ -120,7 +107,7 @@ const Login = () => {
 
           <Stack gap={1}>
             <Chip
-              label={portalLabel}
+              label="Sign In"
               size="small"
               sx={{
                 alignSelf: "flex-start",

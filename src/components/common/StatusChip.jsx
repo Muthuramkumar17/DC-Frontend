@@ -7,8 +7,8 @@ import Typography from "@mui/material/Typography";
 import { humanize } from "../../utils/format.js";
 
 /** Maps status code to a visual pill using theme statusTones. */
-export const StatusChip = ({ code, label, size = "small" }) => {
-  const tone = (code || "DEFAULT").toUpperCase();
+export const StatusChip = ({ code, label, tone: toneName, size = "small" }) => {
+  const tone = toneName || (code || "DEFAULT").toUpperCase();
 
   return (
     <Box

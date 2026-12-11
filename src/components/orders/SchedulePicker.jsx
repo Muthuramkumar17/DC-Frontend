@@ -8,8 +8,8 @@
 import { useRef } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
 import Skeleton from "@mui/material/Skeleton";
+import Typography from "@mui/material/Typography";
 import Tooltip from "@mui/material/Tooltip";
 import { alpha, useTheme } from "@mui/material/styles";
 import EventOutlined from "@mui/icons-material/EventOutlined";
@@ -239,7 +239,8 @@ export const SchedulePicker = ({
     { label: "Tomorrow", sublabel: fmtDate(quickDates[1]) },
     { label: fmtDay(quickDates[2]), sublabel: fmtDate(quickDates[2]) },
   ];
-  const isCustom = !quickDates.includes(schedule.date);
+  const scheduleDate = schedule?.date || today;
+  const isCustom = !quickDates.includes(scheduleDate);
 
   // Available slots are already split into fixed order-duration intervals by the API.
   const availableSlots = (slots || []).filter((s) => s.available !== false);
@@ -327,13 +328,13 @@ export const SchedulePicker = ({
               iso={iso}
               label={quickDateLabels[i].label}
               sublabel={quickDateLabels[i].sublabel}
-              selected={schedule.date === iso}
+              selected={scheduleDate === iso}
               onClick={() => onDateChange(iso)}
             />
           ))}
           <CustomDatePill
             selected={isCustom}
-            date={schedule.date}
+            date={scheduleDate}
             min={today}
             onChange={onDateChange}
           />
@@ -365,15 +366,13 @@ export const SchedulePicker = ({
         </Stack>
 
         {loading ? (
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(180px, 1fr))" },
-              gap: 1.25,
-            }}
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} variant="rounded" height={48} sx={{ borderRadius: "10px" }} />
+          <Box sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(180px, 1fr))" },
+            gap: 1.25,
+          }}>
+            {[0, 1, 2, 3].map((index) => (
+              <Skeleton key={index} variant="rounded" height={48} sx={{ borderRadius: "10px" }} />
             ))}
           </Box>
         ) : error ? (
@@ -416,7 +415,7 @@ export const SchedulePicker = ({
               <TimeCard
                 key={slot.slotKey || slot._id}
                 slot={slot}
-                selected={schedule.slotKey === slot.slotKey}
+                selected={schedule?.slotKey === slot.slotKey}
                 onClick={() => onSlotChange(slot)}
               />
             ))}

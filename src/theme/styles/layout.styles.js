@@ -22,6 +22,8 @@ export const NavDrawer = styled(Drawer, {
   return {
     width,
     flexShrink: 0,
+    transition: "width 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+    willChange: "width",
     "& .MuiDrawer-paper": {
       width,
       backgroundColor: theme.palette.surface.nav,
@@ -29,7 +31,8 @@ export const NavDrawer = styled(Drawer, {
       borderRight: `1px solid ${theme.palette.surface.navBorder}`,
       boxShadow: "none",
       borderRadius: 0,
-      transition: `width 220ms cubic-bezier(0.4, 0, 0.2, 1)`,
+      transition: `width 260ms cubic-bezier(0.22, 1, 0.36, 1)`,
+      willChange: "width",
       overflowX: "hidden",
       paddingBottom: theme.spacing(2),
     },

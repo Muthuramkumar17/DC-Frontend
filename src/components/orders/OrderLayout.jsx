@@ -15,14 +15,10 @@ import OrderCalendar from "./OrderCalendar.jsx";
 import OrderBooking from "./OrderBooking.jsx";
 import Masters from "../masters/Masters.jsx";
 import { ROUTES } from "../../constants/routes.js";
-import { useAuth } from "../../context/AuthContext.jsx";
-import { USER_ROLE } from "../../constants/permissions.js";
 
 export const OrderLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isAdmin = user?.roleId?.roleName === USER_ROLE.ADMIN;
 
   const [selectedMaster, setSelectedMaster] = useState("products");
 
@@ -37,6 +33,17 @@ export const OrderLayout = () => {
   const isNewOrder = pathname.endsWith("/new");
   const isCalendar = pathname.endsWith("/calendar");
   const isSettings = pathname.endsWith("/settings");
+  const calendarRoute = pathname.startsWith("/admin/")
+    ? ROUTES.ADMIN_ORDER_CALENDAR
+    : pathname.startsWith("/staff/")
+      ? ROUTES.STAFF_ORDER_CALENDAR
+      : ROUTES.ORDER_CALENDAR;
+
+  const handleOrderCompleted = (createdOrderData) => {
+    const createdOrder = createdOrderData?.orders?.[0] || createdOrderData;
+    const focusDate = (createdOrder?.serviceDate || createdOrder?.fulfillmentGroups?.[0]?.date || "").toString().slice(0, 10);
+    navigate(calendarRoute, { state: focusDate ? { focusDate } : undefined });
+  };
 
   return (
     <Box sx={{ width: "100%", minHeight: "100%" }}>
@@ -76,16 +83,16 @@ export const OrderLayout = () => {
         </Box>
       )}
 
-      {!isCalendar && !isSettings && (
+      {!isNewOrder && !isCalendar && !isSettings && (
         <Orders
-          onNavigateNew={() => navigate(isAdmin ? ROUTES.ADMIN_ORDER_NEW : ROUTES.ORDER_NEW)}
+          onNavigateNew={() => navigate(ROUTES.ORDER_NEW)}
         />
       )}
 
       {isNewOrder && (
         <OrderBooking
-          onOrderCompleted={() => navigate(isAdmin ? ROUTES.ADMIN_ORDERS : ROUTES.ORDERS)}
-          onCancel={() => navigate(isAdmin ? ROUTES.ADMIN_ORDERS : ROUTES.ORDERS)}
+          onOrderCompleted={handleOrderCompleted}
+          onCancel={() => navigate(ROUTES.ORDERS)}
         />
       )}
     </Box>

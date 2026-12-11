@@ -8,6 +8,7 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import Alert from "@mui/material/Alert";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import MenuItem from "@mui/material/MenuItem";
 import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { COMMON, CONFIRM, MASTER_CONFIG } from "../../constants/Content.js";
@@ -15,14 +16,13 @@ import { listMaster, createMaster, updateMaster, removeMaster, setMasterActive }
 import { useApi } from "../../hooks/useApi.js";
 import { useDebounce } from "../../hooks/useDebounce.js";
 import { usePermission } from "../../hooks/usePermission.js";
-import { PERMISSION_MODULE } from "../../constants/permissions.js";
+import { getMasterPermissionModule, PERMISSION_MODULE } from "../../constants/permissions.js";
 import { useNotifier } from "../../context/NotifierContext.jsx";
 import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
 import FormDialog from "../common/FormDialog.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import ProductPricingDialog from "./ProductPricingDialog.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { ErrorBanner, FilterBar, PageStack } from "../../theme/styles/common.styles.js";
 
@@ -42,22 +42,19 @@ const Masters = ({ resourceKeyProp }) => {
   const [searchParams] = useSearchParams();
   const selectedAttributeId = searchParams.get("attributeId");
   const config = MASTER_CONFIG[resourceKey];
-  const { canWrite: canWritePermission, canDelete: canDeletePermission } = usePermission();
-  const permissionModule = resourceKey === "products"
-    ? PERMISSION_MODULE.PRODUCTS
-    : resourceKey === "product-attributes" || resourceKey === "product-attribute-values"
-    ? PERMISSION_MODULE.PRODUCT_ATTRIBUTES
-    : resourceKey === "pricing"
-    ? PERMISSION_MODULE.PRICING
-    : PERMISSION_MODULE.MASTERS;
+  const { canWrite: canWritePermission, canDelete: canDeletePermission, canCreate, canUpdate } = usePermission();
+  const permissionModule = getMasterPermissionModule(resourceKey);
   const canWrite = canWritePermission(permissionModule);
+  const canCreateResource = canCreate(permissionModule);
+  const canUpdateResource = canUpdate(permissionModule);
   const canDelete = canDeletePermission(permissionModule);
-  const canCreateOrder = canWritePermission(PERMISSION_MODULE.ORDERS);
+  const canCreateOrder = canCreate(PERMISSION_MODULE.ORDERS);
   const { notify } = useNotifier();
   const [showInactive, setShowInactive] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [search, setSearch] = useState("");
+  const [productIdFilter, setProductIdFilter] = useState("");
   const [editor, setEditor] = useState(null);
   const [removeRow, setRemoveRow] = useState(null);
   const [attributeId, setAttributeId] = useState("");
@@ -66,11 +63,23 @@ const Masters = ({ resourceKeyProp }) => {
   const [isLoadingAttribute, setIsLoadingAttribute] = useState(false);
   const debouncedSearch = useDebounce(search);
   const resolvedAttributeId = attributeResourceKey === resourceKey ? attributeId : "";
+  const {
+    data: productOptions,
+    isLoading: isLoadingProductOptions,
+    error: productOptionsError,
+    reload: reloadProductOptions,
+  } = useApi(
+    () => resourceKey === "pricing"
+      ? listMaster("products", { includeInactive: showInactive })
+      : Promise.resolve({ data: [] }),
+    [resourceKey, showInactive]
+  );
 
   useEffect(() => {
     let cancelled = false;
     setPage(1);
     setSearch("");
+    setProductIdFilter("");
     setAttributeId("");
     setAttributeResourceKey(config?.attributeName ? resourceKey : null);
     setAttributeError("");
@@ -99,23 +108,35 @@ const Masters = ({ resourceKeyProp }) => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, resourceKey, selectedAttributeId]);
+  }, [debouncedSearch, resourceKey, selectedAttributeId, productIdFilter]);
   const { data, meta, isLoading, error, reload } = useApi(
     () => (config && (!config.attributeName || resolvedAttributeId) ? listMaster(config.endpoint, {
       page,
       limit,
-      isActive: showInactive ? false : undefined,
+      includeInactive: showInactive,
       search: config.search ? debouncedSearch : undefined,
+      productId: resourceKey === "pricing" ? productIdFilter || undefined : undefined,
       attributeId: config.attributeName
         ? resolvedAttributeId
         : resourceKey === "product-attribute-values" ? selectedAttributeId : undefined,
     }) : Promise.resolve({ data: [] })),
-    [config, page, limit, showInactive, resourceKey, selectedAttributeId, resolvedAttributeId, debouncedSearch]
+    [config, page, limit, showInactive, resourceKey, selectedAttributeId, resolvedAttributeId, debouncedSearch, productIdFilter]
   );
 
   if (!config) return <EmptyState message="This configuration resource does not exist." />;
 
-  const tableRows = [...(data || [])];
+  let tableRows = [...(data || [])];
+  if (resourceKey === "pricing") {
+    const searchTerm = debouncedSearch.trim().toLowerCase();
+    tableRows = tableRows.filter((row) => {
+      const product = row.productVariantId?.productId;
+      const rowProductId = String(product?._id || product || "");
+      const matchesProduct = !productIdFilter || rowProductId === productIdFilter;
+      const matchesSearch = !searchTerm ||
+        String(row.productVariantDisplay || "").toLowerCase().includes(searchTerm);
+      return matchesProduct && matchesSearch;
+    });
+  }
   if (config.sortByDisplayOrder) {
     tableRows.sort((left, right) =>
       Number(left.displayOrder || 0) - Number(right.displayOrder || 0) ||
@@ -157,7 +178,7 @@ const Masters = ({ resourceKeyProp }) => {
         subtitle={config.attributeName
           ? `Manage ${config.attributeName} values used by product variants.`
           : `Manage ${config.title.toLowerCase()} in one place.`}
-        actions={canWrite && !isLoadingAttribute && !attributeError && (!config.attributeName || resolvedAttributeId) ? (
+        actions={canCreateResource && !isLoadingAttribute && !attributeError && (!config.attributeName || resolvedAttributeId) ? (
           <Button
             variant="contained"
             onClick={() => setEditor(
@@ -176,17 +197,38 @@ const Masters = ({ resourceKeyProp }) => {
         {config.search ? (
           <TextField
             size="small"
-            label={COMMON.SEARCH}
+            label={resourceKey === "pricing" ? "Search product or attributes" : COMMON.SEARCH}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
+        ) : null}
+        {resourceKey === "pricing" ? (
+          <TextField
+            select
+            size="small"
+            label="Product"
+            value={productIdFilter}
+            onChange={(event) => setProductIdFilter(event.target.value)}
+            disabled={isLoadingProductOptions}
+          >
+            <MenuItem value="">All products</MenuItem>
+            {(productOptions || []).map((product) => (
+              <MenuItem key={product._id} value={product._id}>
+                {product.productName}
+              </MenuItem>
+            ))}
+          </TextField>
         ) : null}
         <FormControlLabel
           control={
             <Switch
               checked={showInactive}
               onChange={(event) => {
-                setShowInactive(event.target.checked);
+                const nextShowInactive = event.target.checked;
+                if (import.meta.env.DEV && resourceKey === "pricing") {
+                  console.debug("[pricing] toggle", { showInactive: nextShowInactive, includeInactive: nextShowInactive });
+                }
+                setShowInactive(nextShowInactive);
                 setPage(1);
               }}
             />
@@ -195,13 +237,16 @@ const Masters = ({ resourceKeyProp }) => {
         />
       </FilterBar>
       {attributeError ? <Alert severity="error">{attributeError}</Alert> : null}
+      {resourceKey === "pricing" && productOptionsError ? (
+        <ErrorPanel error={productOptionsError} onRetry={reloadProductOptions} />
+      ) : null}
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
-      {isLoading || isLoadingAttribute ? <Loader /> : null}
-      {!isLoading && !isLoadingAttribute && !error && !attributeError && !(data || []).length ? <EmptyState message={COMMON.EMPTY} /> : null}
-      {!isLoading && !isLoadingAttribute && (data || []).length ? (
+      {!isLoading && !isLoadingAttribute && !error && !attributeError && !tableRows.length ? <EmptyState message={COMMON.EMPTY} /> : null}
+      {(isLoading || isLoadingAttribute || (resourceKey === "pricing" && isLoadingProductOptions) || tableRows.length > 0) ? (
         <DataTable
           columns={tableColumns}
           rows={tableRows}
+          loading={isLoading || isLoadingAttribute || (resourceKey === "pricing" && isLoadingProductOptions)}
           meta={meta}
           onPageChange={(nextPage, nextLimit) => {
             setPage(nextPage);
@@ -213,7 +258,7 @@ const Masters = ({ resourceKeyProp }) => {
             ...(resourceKey === "products"
               ? [
                   { id: "create-order", label: "Create order", onClick: (row) => navigate("/orders/new", { state: { productId: row._id } }), hidden: (row) => row.isActive === false || !canCreateOrder },
-                  { id: "variants", label: "Configure variants", require: "write", onClick: (row) => navigate(`/catalog/products/${row._id}/variants`), hidden: (row) => row.isActive === false },
+                  { id: "variants", label: "Configure variants", require: "write", onClick: (row) => navigate(`/catalog/products/${row._id}/variants`), hidden: (row) => row.isActive === false || !canUpdateResource },
                 ]
               : []),
             ...(resourceKey === "product-attributes"
@@ -222,10 +267,11 @@ const Masters = ({ resourceKeyProp }) => {
                   label: "Manage values",
                   require: "write",
                   onClick: (row) => navigate(`/catalog/product-attribute-values?attributeId=${row._id}`),
+                  hidden: () => !canUpdateResource,
                 }]
               : []),
-            { id: "activate", label: COMMON.ACTIVATE, require: "write", onClick: handleActivate, hidden: (row) => row.isActive !== false },
-            { id: "edit", label: COMMON.EDIT, require: "write", onClick: setEditor },
+            { id: "activate", label: COMMON.ACTIVATE, require: "write", onClick: handleActivate, hidden: (row) => row.isActive !== false || !canUpdateResource },
+            { id: "edit", label: COMMON.EDIT, require: "write", onClick: setEditor, hidden: () => !canUpdateResource },
             { id: "remove", label: COMMON.DELETE, require: "delete", onClick: setRemoveRow, hidden: (row) => row.isActive === false },
           ]}
         />

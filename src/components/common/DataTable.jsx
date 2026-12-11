@@ -10,11 +10,13 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TablePagination from "@mui/material/TablePagination";
 import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import Box from "@mui/material/Box";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import Stack from "@mui/material/Stack";
+import Skeleton from "@mui/material/Skeleton";
 import MoreVert from "@mui/icons-material/MoreVert";
 import { COMMON } from "../../constants/Content.js";
 import { formatCurrency, formatDate, formatDateTime, formatTime, getByPath, humanize } from "../../utils/format.js";
@@ -54,6 +56,9 @@ const highlightMatches = (text, searchTerm) => {
 };
 
 const renderValue = (row, column, index, searchTerm) => {
+  if (typeof column.render === "function") {
+    return column.render(row, column, index);
+  }
   if (column.serial) return index + 1;
   const value = getByPath(row, column.key);
   if (column.availability) {
@@ -84,6 +89,27 @@ const RowMenu = ({ row, actions, canWrite, canDelete }) => {
     return true;
   });
   if (!visible.length) return null;
+  if (visible.every((action) => action.icon)) {
+    return (
+      <Stack direction="row" spacing={0.25} justifyContent="flex-end">
+        {visible.map((action) => (
+          <Tooltip key={action.id} title={action.tooltip || action.label}>
+            <IconButton
+              aria-label={action.label}
+              size="small"
+              onClick={(event) => {
+                event.stopPropagation();
+                action.onClick(row);
+              }}
+              sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
+            >
+              {action.icon}
+            </IconButton>
+          </Tooltip>
+        ))}
+      </Stack>
+    );
+  }
   return (
     <>
       <IconButton aria-label={COMMON.ACTIONS} onClick={(event) => setAnchor(event.currentTarget)}>
@@ -109,7 +135,7 @@ const RowMenu = ({ row, actions, canWrite, canDelete }) => {
 /** Renders a paginated data table with mobile cards. */
 export const DataTable = ({
   columns,
-  rows = [],
+  rows: inputRows,
   meta,
   onPageChange,
   onRowClick,
@@ -117,10 +143,13 @@ export const DataTable = ({
   canWrite,
   canDelete,
   searchTerm = "",
+  loading = false,
 }) => {
+  const rows = Array.isArray(inputRows) ? inputRows : [];
   const page = (meta?.page || 1) - 1;
   const limit = meta?.limit || 20;
   const total = meta?.total || rows.length;
+  const skeletonRows = Array.from({ length: 5 });
 
   return (
     <>
@@ -136,7 +165,18 @@ export const DataTable = ({
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((row, rowIndex) => (
+              {loading ? skeletonRows.map((_, rowIndex) => (
+                <TableRow key={`loading-${rowIndex}`}>
+                  {columns.map((column) => (
+                    <TableCell key={column.key} width={column.width} align={column.align || "center"}>
+                      <Skeleton variant="text" width={column.serial ? 28 : "72%"} />
+                    </TableCell>
+                  ))}
+                  {actions?.length ? (
+                    <TableCell width={112} align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell>
+                  ) : null}
+                </TableRow>
+              )) : rows.map((row, rowIndex) => (
                 <TableRow key={row._id || row.id} hover onClick={() => onRowClick?.(row)}>
                   {columns.map((column) => (
                     <TableCell
@@ -162,18 +202,32 @@ export const DataTable = ({
             </TableBody>
           </Table>
         </DesktopTable>
-        <TablePagination
-          component="div"
-          count={total}
-          page={page}
-          rowsPerPage={limit}
-          onPageChange={(_e, next) => onPageChange?.(next + 1, limit)}
-          onRowsPerPageChange={(event) => onPageChange?.(1, Number(event.target.value))}
-          rowsPerPageOptions={[10, 20, 50]}
-        />
+        {loading ? (
+          <Box sx={{ display: "flex", justifyContent: "flex-end", p: 1.5 }}>
+            <Skeleton variant="rounded" width={180} height={32} />
+          </Box>
+        ) : (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            rowsPerPage={limit}
+            onPageChange={(_e, next) => onPageChange?.(next + 1, limit)}
+            onRowsPerPageChange={(event) => onPageChange?.(1, Number(event.target.value))}
+            rowsPerPageOptions={[10, 20, 50]}
+          />
+        )}
       </TablePaper>
       <MobileCardList>
-        {rows.map((row, rowIndex) => (
+        {loading ? skeletonRows.map((_, rowIndex) => (
+          <MobileCard key={`loading-${rowIndex}`} elevation={1}>
+            <Stack spacing={1}>
+              <Skeleton variant="text" width="62%" />
+              <Skeleton variant="text" width="82%" />
+              <Skeleton variant="text" width="48%" />
+            </Stack>
+          </MobileCard>
+        )) : rows.map((row, rowIndex) => (
           <MobileCard key={row._id || row.id} elevation={1} onClick={() => onRowClick?.(row)}>
             <Stack>
               {columns.slice(0, 4).map((column) => (

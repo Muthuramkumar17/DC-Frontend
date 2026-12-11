@@ -55,6 +55,7 @@ export const CartPanel = ({
   onQtyChange,
   onRemove,
   readOnly = false,
+  removeAtRowEnd = false,
   hidePendingPrice = false,
   hideTotal = false,
   emptyHint = "Your cart is empty. Tap a product to add it.",
@@ -105,6 +106,21 @@ export const CartPanel = ({
                 ? item.variant.displayName
                 : "";
             const showRemove = !readOnly && Boolean(onRemove);
+            const removeButton = (
+              <Tooltip title="Remove">
+                <IconButton
+                  size="small"
+                  aria-label={`Remove ${name} from cart`}
+                  onClick={() => onRemove(item.id)}
+                  sx={{
+                    color: "text.secondary",
+                    "&:hover": { color: "error.main", bgcolor: "action.hover" },
+                  }}
+                >
+                  <DeleteOutline fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            );
             return (
               <Box
                 key={item.id}
@@ -121,14 +137,22 @@ export const CartPanel = ({
                 <Box
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: "auto minmax(0, 1fr)",
-                    gridTemplateAreas: `"media copy" "meta meta"`,
+                    gridTemplateColumns: showRemove && removeAtRowEnd
+                      ? "auto minmax(0, 1fr) auto"
+                      : "auto minmax(0, 1fr)",
+                    gridTemplateAreas: showRemove && removeAtRowEnd
+                      ? `"media copy remove" "meta meta meta"`
+                      : `"media copy" "meta meta"`,
                     columnGap: 1.5,
                     rowGap: 1.25,
                     alignItems: "center",
                     "@container (min-width: 480px)": {
-                      gridTemplateColumns: "auto minmax(0, 1fr) auto",
-                      gridTemplateAreas: `"media copy meta"`,
+                      gridTemplateColumns: showRemove && removeAtRowEnd
+                        ? "auto minmax(0, 1fr) auto auto"
+                        : "auto minmax(0, 1fr) auto",
+                      gridTemplateAreas: showRemove && removeAtRowEnd
+                        ? `"media copy meta remove"`
+                        : `"media copy meta"`,
                       columnGap: 2,
                     },
                   }}
@@ -137,7 +161,14 @@ export const CartPanel = ({
                     <CartThumb name={name} imageUrl={item.product.imageUrl} />
                   </Box>
 
-                  <Box sx={{ gridArea: "copy", minWidth: 0, pr: showRemove ? 3.5 : 0, position: "relative" }}>
+                  <Box
+                    sx={{
+                      gridArea: "copy",
+                      minWidth: 0,
+                      pr: showRemove && !removeAtRowEnd ? 3.5 : 0,
+                      position: "relative",
+                    }}
+                  >
                     <Typography fontWeight={700} sx={{ lineHeight: 1.3 }} noWrap>
                       {name}
                     </Typography>
@@ -150,25 +181,16 @@ export const CartPanel = ({
                         {variantLabel}
                       </Typography>
                     ) : null}
-                    {showRemove ? (
-                      <Tooltip title="Remove">
-                        <IconButton
-                          size="small"
-                          aria-label={`Remove ${name}`}
-                          onClick={() => onRemove(item.id)}
-                          sx={{
-                            position: "absolute",
-                            top: -4,
-                            right: -4,
-                            color: "text.secondary",
-                            "&:hover": { color: "error.main", bgcolor: "action.hover" },
-                          }}
-                        >
-                          <DeleteOutline fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+                    {showRemove && !removeAtRowEnd ? (
+                      <Box sx={{ position: "absolute", top: -4, right: -4 }}>{removeButton}</Box>
                     ) : null}
                   </Box>
+
+                  {showRemove && removeAtRowEnd ? (
+                    <Box sx={{ gridArea: "remove", display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
+                      {removeButton}
+                    </Box>
+                  ) : null}
 
                   <Box
                     sx={{
@@ -227,7 +249,7 @@ export const CartPanel = ({
         >
           {hasPending ? (
             <Typography variant="body2" color="text.secondary">
-              Pricing will be confirmed after the site visit.
+              Pricing will be set after the site visit.
             </Typography>
           ) : (
             <Stack spacing={0.75}>
