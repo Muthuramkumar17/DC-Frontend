@@ -4,18 +4,23 @@
  */
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import TextField from "@mui/material/TextField";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import MenuItem from "@mui/material/MenuItem";
 import Dialog from "@mui/material/Dialog";
 import DialogTitle from "@mui/material/DialogTitle";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import PrintOutlined from "@mui/icons-material/PrintOutlined";
+import VisibilityOutlined from "@mui/icons-material/VisibilityOutlined";
+import FilterAltOff from "@mui/icons-material/FilterAltOff";
+import RefreshOutlined from "@mui/icons-material/RefreshOutlined";
 import Close from "@mui/icons-material/Close";
 import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 
 import {
   getCatalogOptions,
@@ -29,7 +34,6 @@ import { useNotifier } from "../context/NotifierContext.jsx";
 import { formatCurrency } from "../utils/format.js";
 import DataTable from "../components/common/DataTable.jsx";
 import PageHeader from "../components/common/PageHeader.jsx";
-import Loader from "../components/common/Loader.jsx";
 import EmptyState from "../components/common/EmptyState.jsx";
 import InvoicePreview from "../components/orders/InvoicePreview.jsx";
 
@@ -40,6 +44,10 @@ export const Invoices = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("");
+  const [productFilter, setProductFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -59,15 +67,69 @@ export const Invoices = () => {
     loadInvoices();
   }, []);
 
-  const filteredOrders = orders.filter((o) => {
-    if (!search) return true;
-    const term = search.toLowerCase();
-    return (
-      o.orderNumber?.toLowerCase().includes(term) ||
-      o.customer?.fullName?.toLowerCase().includes(term) ||
-      o.customer?.phone?.includes(term)
-    );
+  const customerOptions = [...new Map(
+    orders
+      .map((order) => {
+        const customer = order.customerId || order.customer;
+        const id = refId(customer);
+        const label = customer?.fullName || "";
+        return id && label ? [id, { id, label }] : null;
+      })
+      .filter(Boolean),
+  ).values()].sort((left, right) => left.label.localeCompare(right.label));
+  const productOptions = [...new Set(
+    orders.flatMap((order) =>
+      (order.items || [])
+        .map((item) => item.productId?.productName || item.productId?.name || item.productName)
+        .filter(Boolean),
+    ),
+  )].sort((left, right) => left.localeCompare(right));
+  const filteredOrders = orders.filter((order) => {
+    const customer = order.customerId || order.customer;
+    const customerId = refId(customer);
+    const customerName = customer?.fullName || "";
+    const customerPhone = customer?.mobile || customer?.phone || "";
+    const products = (order.items || [])
+      .map((item) => item.productId?.productName || item.productId?.name || item.productName)
+      .filter(Boolean);
+    const isPaid = String(order.paymentStatus || "").toUpperCase() === "PAID";
+
+    if (paymentFilter === "PAID" && !isPaid) return false;
+    if (paymentFilter === "UNPAID" && isPaid) return false;
+    if (productFilter && !products.includes(productFilter)) return false;
+    if (customerFilter && customerId !== customerFilter) return false;
+
+    const createdAt = order.createdAt ? new Date(order.createdAt) : null;
+    if (dateFilter) {
+      const selectedDate = new Date(`${dateFilter}T00:00:00`);
+      const nextDate = new Date(selectedDate);
+      nextDate.setDate(nextDate.getDate() + 1);
+      if (!createdAt || createdAt < selectedDate || createdAt >= nextDate) return false;
+    }
+
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    const invoiceNumber =
+      order.invoiceNumber ||
+      `INV-${order.orderNumber?.replace("ORD-", "") || order._id.slice(-6)}`;
+    return [
+      invoiceNumber,
+      order.orderNumber,
+      customerName,
+      customerPhone,
+      ...products,
+    ].some((value) => String(value || "").toLowerCase().includes(term));
   });
+  const hasActiveFilters = Boolean(
+    search || paymentFilter || productFilter || customerFilter || dateFilter,
+  );
+  const clearFilters = () => {
+    setSearch("");
+    setPaymentFilter("");
+    setProductFilter("");
+    setCustomerFilter("");
+    setDateFilter("");
+  };
 
   const handleOpenPreview = async (order) => {
     try {
@@ -115,13 +177,22 @@ export const Invoices = () => {
 
   const columns = [
     { key: "serial", label: "S.No", render: (_, __, index) => index + 1, width: 80 },
-    { key: "invoiceNo", label: "Invoice No.", render: (row) => `INV-${row.orderNumber?.replace("ORD-", "") || row._id.slice(-6)}` },
+    { key: "invoiceNo", label: "Invoice No.", render: (row) => row.invoiceNumber || `INV-${row.orderNumber?.replace("ORD-", "") || row._id.slice(-6)}` },
     { key: "orderNumber", label: "Order Ref", render: (row) => row.orderNumber || "-" },
-    { key: "customer", label: "Customer", render: (row) => row.customer?.fullName || "-" },
-    { key: "product", label: "Product / Service", render: (row) => row.product?.productName || row.product?.name || "-" },
+    { key: "customer", label: "Customer", render: (row) => row.customerId?.fullName || row.customer?.fullName || "-" },
+    {
+      key: "product",
+      label: "Product / Service",
+      render: (row) => [...new Set((row.items || [])
+        .map((item) => item.productId?.productName || item.productId?.name || item.productName)
+        .filter(Boolean))].join(", ") || "-",
+    },
     { key: "date", label: "Date", render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : "-" },
     { key: "amount", label: "Amount", render: (row) => formatCurrency(row.totalAmount) },
-    { key: "status", label: "Payment Status", render: (row) => <Chip label={row.paymentStatus || "UNPAID"} size="small" color={row.paymentStatus === "PAID" ? "success" : "warning"} variant="outlined" /> },
+    { key: "status", label: "Payment Status", render: (row) => {
+      const status = row.paymentStatus || "UNPAID";
+      return <Chip label={status} size="small" color={status === "PAID" ? "success" : "warning"} variant="outlined" />;
+    } },
   ];
 
   return (
@@ -131,33 +202,111 @@ export const Invoices = () => {
         subtitle="Preview and download invoices for customer orders."
       />
 
-      <Paper elevation={0} sx={{ p: 2, border: 1, borderColor: "divider" }}>
+      <Stack
+        direction="row"
+        useFlexGap
+        flexWrap="wrap"
+        alignItems="center"
+        gap={1.5}
+        sx={{
+          "& > .MuiFormControl-root": {
+            flex: "1 1 190px",
+            minWidth: 180,
+          },
+        }}
+      >
         <TextField
+          label="Search"
           size="small"
-          placeholder="Search by Invoice No, Order Ref, Customer Name or Phone..."
+          placeholder="Invoice, order, customer or phone"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          sx={{ maxWidth: 450, width: "100%" }}
         />
-      </Paper>
+        <TextField
+          select
+          size="small"
+          label="Payment status"
+          value={paymentFilter}
+          onChange={(event) => setPaymentFilter(event.target.value)}
+        >
+          <MenuItem value="">All</MenuItem>
+          <MenuItem value="PAID">Paid</MenuItem>
+          <MenuItem value="UNPAID">Unpaid</MenuItem>
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Product"
+          value={productFilter}
+          onChange={(event) => setProductFilter(event.target.value)}
+        >
+          <MenuItem value="">All products</MenuItem>
+          {productOptions.map((product) => (
+            <MenuItem key={product} value={product}>{product}</MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Customer"
+          value={customerFilter}
+          onChange={(event) => setCustomerFilter(event.target.value)}
+        >
+          <MenuItem value="">All customers</MenuItem>
+          {customerOptions.map((customer) => (
+            <MenuItem key={customer.id} value={customer.id}>{customer.label}</MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          size="small"
+          type="date"
+          label="Date"
+          value={dateFilter}
+          onChange={(event) => setDateFilter(event.target.value)}
+          InputLabelProps={{ shrink: true }}
+        />
+        {hasActiveFilters ? (
+          <Button
+            size="small"
+            startIcon={<FilterAltOff fontSize="small" />}
+            onClick={clearFilters}
+            sx={{ textTransform: "none", fontWeight: 700, color: "primary.main", whiteSpace: "nowrap" }}
+          >
+            Clear filters
+          </Button>
+        ) : null}
+        <Tooltip title="Refresh invoices">
+          <span>
+            <IconButton
+              onClick={loadInvoices}
+              disabled={loading}
+              size="small"
+              aria-label="Refresh invoices"
+              sx={{ border: 1, borderColor: "divider", borderRadius: "9px" }}
+            >
+              <RefreshOutlined fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Stack>
 
-      {loading ? (
-        <Loader />
-      ) : !filteredOrders.length ? (
-        <EmptyState message="No invoices found." />
-      ) : (
+      {!loading && !filteredOrders.length ? <EmptyState message="No invoices found." /> : null}
+      {loading || filteredOrders.length ? (
         <DataTable
           columns={columns}
           rows={filteredOrders}
+          loading={loading}
           actions={[
             {
               id: "preview",
               label: "Preview Invoice",
+              tooltip: "Preview invoice",
+              icon: <VisibilityOutlined fontSize="small" />,
               onClick: handleOpenPreview,
             },
           ]}
         />
-      )}
+      ) : null}
 
       {/* Invoice Preview Dialog */}
       <Dialog
@@ -165,13 +314,15 @@ export const Invoices = () => {
         onClose={() => setPreviewOpen(false)}
         maxWidth="md"
         fullWidth
-        PaperProps={{ sx: { p: 1, bgcolor: "background.default" } }}
+        scroll="paper"
+        sx={{ "& .MuiDialog-container": { alignItems: "flex-start", py: 2 }, "& .MuiDialog-paper": { width: "min(900px, calc(100% - 32px))", maxWidth: "900px", maxHeight: "calc(100% - 32px)", m: 0 } }}
+        PaperProps={{ sx: { p: 1, bgcolor: "background.default", overflow: "hidden" } }}
       >
         <DialogTitle className="invoice-preview-no-print" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <Typography variant="h6" fontWeight={700}>Invoice Preview</Typography>
           <IconButton onClick={() => setPreviewOpen(false)} size="small"><Close /></IconButton>
         </DialogTitle>
-        <DialogContent dividers sx={{ p: { xs: 1, sm: 2 } }}>
+        <DialogContent dividers sx={{ p: 1, overflow: "auto", display: "block", textAlign: "left" }}>
           {selectedInvoice && (
             <InvoicePreview
               order={selectedInvoice.order}
@@ -185,7 +336,7 @@ export const Invoices = () => {
         <DialogActions className="invoice-preview-no-print" sx={{ px: 3, py: 1.5 }}>
           <Button onClick={() => setPreviewOpen(false)}>Close</Button>
           <Button variant="contained" startIcon={<PrintOutlined />} onClick={handlePrint}>
-            Print / Download PDF
+          Download
           </Button>
         </DialogActions>
       </Dialog>

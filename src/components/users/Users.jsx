@@ -24,6 +24,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SearchIcon from "@mui/icons-material/Search";
 import PeopleAltOutlinedIcon from "@mui/icons-material/PeopleAltOutlined";
 import InputAdornment from "@mui/material/InputAdornment";
+import Skeleton from "@mui/material/Skeleton";
 import { COMMON, CONFIRM, USERS } from "../../constants/Content.js";
 import { createUser, listUsers, removeUser, updateUser } from "../../services/api.js";
 import { useApi } from "../../hooks/useApi.js";
@@ -33,19 +34,8 @@ import { PERMISSION_MODULE } from "../../constants/permissions.js";
 import { useNotifier } from "../../context/NotifierContext.jsx";
 import FormDialog from "../common/FormDialog.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { ErrorBanner, FilterBar, GrowBox, PageStack, TablePaper } from "../../theme/styles/common.styles.js";
-
-/** Role chip color by role name. */
-const roleColor = (role) => {
-  if (!role) return "default";
-  const lower = String(role).toLowerCase();
-  if (lower.includes("admin")) return "error";
-  if (lower.includes("manager")) return "warning";
-  if (lower.includes("tech")) return "info";
-  return "default";
-};
 
 /** Initials for avatar fallback. */
 const initials = (name = "") =>
@@ -61,8 +51,9 @@ const ErrorPanel = ({ error, onRetry }) => (
 
 /** Renders the user administration table. */
 const Users = () => {
-  const { canWrite: canWritePermission, canDelete: canDeletePermission } = usePermission();
-  const canWrite = canWritePermission(PERMISSION_MODULE.USERS);
+  const { canDelete: canDeletePermission, canCreate, canUpdate } = usePermission();
+  const canCreateUsers = canCreate(PERMISSION_MODULE.USERS);
+  const canUpdateUsers = canUpdate(PERMISSION_MODULE.USERS);
   const canDelete = canDeletePermission(PERMISSION_MODULE.USERS);
   const { notify } = useNotifier();
   const [search, setSearch] = useState("");
@@ -91,30 +82,15 @@ const Users = () => {
       {/* Page header */}
       <Stack direction="row" alignItems="flex-start" justifyContent="space-between" flexWrap="wrap" gap={2}>
         <Stack direction="row" alignItems="center" gap={1.5}>
-          <Box
-            sx={{
-              width: 40,
-              height: 40,
-              borderRadius: "shape.borderRadiusMd",
-              bgcolor: "primary.main",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "primary.contrastText",
-            }}
-          >
-            <PeopleAltOutlinedIcon fontSize="small" />
-          </Box>
+          
           <Box>
-            <Typography variant="h5" fontWeight={700} lineHeight={1.2}>
+            <Typography variant="h2" fontWeight={700} lineHeight={1.2}>
               Users &amp; Roles
             </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Manage system accounts and their access levels
-            </Typography>
+            
           </Box>
         </Stack>
-        {canWrite ? (
+        {canCreateUsers ? (
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -148,14 +124,11 @@ const Users = () => {
       {/* Error */}
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
 
-      {/* Loading */}
-      {isLoading ? <Loader /> : null}
-
       {/* Empty */}
       {!isLoading && !error && !rows.length ? <EmptyState message={USERS.EMPTY} /> : null}
 
       {/* Table */}
-      {!isLoading && rows.length ? (
+      {isLoading || rows.length ? (
         <TablePaper elevation={0}>
           <Table size="small" stickyHeader>
             <TableHead>
@@ -164,7 +137,7 @@ const Users = () => {
                 <TableCell sx={{ fontWeight: 700 }}>Email</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Role</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-                {(canWrite || canDelete) ? (
+                {(canUpdateUsers || canDelete) ? (
                   <TableCell align="right" sx={{ fontWeight: 700 }}>
                     Actions
                   </TableCell>
@@ -172,7 +145,15 @@ const Users = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((row) => (
+              {isLoading ? Array.from({ length: 5 }, (_, index) => (
+                <TableRow key={`loading-${index}`}>
+                  <TableCell><Skeleton variant="text" width="58%" /></TableCell>
+                  <TableCell><Skeleton variant="text" width="75%" /></TableCell>
+                  <TableCell><Skeleton variant="rounded" width={68} height={24} /></TableCell>
+                  <TableCell><Skeleton variant="rounded" width={66} height={24} /></TableCell>
+                  {(canUpdateUsers || canDelete) ? <TableCell align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell> : null}
+                </TableRow>
+              )) : rows.map((row) => (
                 <TableRow key={row._id} hover>
                   <TableCell>
                     <Stack direction="row" alignItems="center" gap={1.5}>
@@ -192,11 +173,11 @@ const Users = () => {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    {row.role ? (
+                    {(row.roleId?.roleName || row.role?.roleName || row.role) ? (
                       <Chip
-                        label={row.role}
+                        label={row.roleId?.roleName || row.role?.roleName || row.role}
                         size="small"
-                        color={roleColor(row.role)}
+                        color="default"
                         variant="outlined"
                         sx={{ fontWeight: 600, textTransform: "capitalize" }}
                       />
@@ -213,10 +194,10 @@ const Users = () => {
                       sx={{ fontWeight: 600 }}
                     />
                   </TableCell>
-                  {(canWrite || canDelete) ? (
+                  {(canUpdateUsers || canDelete) ? (
                     <TableCell align="right">
                       <Stack direction="row" justifyContent="flex-end" gap={0.5}>
-                        {canWrite ? (
+                        {canUpdateUsers ? (
                           <Tooltip title={COMMON.EDIT}>
                             <IconButton size="small" onClick={() => setEditor(row)}>
                               <EditIcon fontSize="small" />

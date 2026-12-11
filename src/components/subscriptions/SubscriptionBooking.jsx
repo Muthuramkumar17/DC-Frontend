@@ -9,6 +9,7 @@ import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
+import Skeleton from "@mui/material/Skeleton";
 import { COMMON, ORDERS, SUBSCRIPTIONS } from "../../constants/Content.js";
 import { ROUTES } from "../../constants/routes.js";
 import {
@@ -209,7 +210,12 @@ export const SubscriptionBooking = ({ embedded = false }) => {
           Unable to load subscription setup data: {dependencyError.message}
         </Alert>
       ) : null}
-      {isLoadingDependencies ? <Alert severity="info">Loading subscription setup data…</Alert> : null}
+      {isLoadingDependencies ? (
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 360px" }, gap: 2 }}>
+          <Skeleton variant="rounded" height={180} />
+          <Skeleton variant="rounded" height={180} />
+        </Box>
+      ) : null}
       {!isLoadingDependencies && !dependencyError && !customers.length ? <Alert severity="warning">No customers configured. Create a customer before creating a subscription.</Alert> : null}
       {!isLoadingDependencies && !dependencyError && !plans.length && !products.length ? <Alert severity="warning">No subscription products configured. Add products and variants in Catalog &amp; configuration.</Alert> : null}
       {!isLoadingDependencies && !dependencyError && (!terms.length || !frequencies.length) ? <Alert severity="warning">Subscription terms or service frequencies are missing from the catalog.</Alert> : null}

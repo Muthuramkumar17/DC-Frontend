@@ -3,20 +3,143 @@
  * @description Shop-style product grid: photo tiles with search and "in cart" badges.
  */
 import { useMemo, useState } from "react";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
+import Divider from "@mui/material/Divider";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import InputBase from "@mui/material/InputBase";
-import Skeleton from "@mui/material/Skeleton";
 import { useTheme, alpha } from "@mui/material/styles";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import ConstructionOutlined from "@mui/icons-material/ConstructionOutlined";
 import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import LocalMallOutlined from "@mui/icons-material/LocalMallOutlined";
 import { idOf } from "../../utils/format.js";
 import { getProductVisual, handleProductImageError } from "./orderTrackingConfig.js";
 
 const nameOf = (product) => product?.productName || product?.name || "Product";
+
+const ProductGroup = ({
+  title,
+  description,
+  icon: Icon,
+  products,
+  loading,
+  cartQtyByProduct,
+  onSelect,
+  siteVisitProductsDisabled,
+  accent,
+  disabled = false,
+  helperMessage = "",
+}) => (
+  <Box sx={{ position: "relative" }} aria-disabled={disabled}>
+    <Box
+      sx={{
+        opacity: disabled ? 0.62 : 1,
+        filter: disabled ? "grayscale(0.85)" : "none",
+        pointerEvents: disabled ? "none" : "auto",
+        transition: "opacity 180ms ease, filter 180ms ease",
+      }}
+    >
+      <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1.5} sx={{ mb: 1.75 }}>
+        <Stack direction="row" alignItems="center" gap={1.25} sx={{ minWidth: 0 }}>
+          <Box
+            sx={(theme) => ({
+              width: 40,
+              height: 40,
+              borderRadius: "12px",
+              display: "grid",
+              placeItems: "center",
+              flexShrink: 0,
+              color: theme.palette[accent].main,
+              bgcolor: alpha(theme.palette[accent].main, 0.1),
+            })}
+          >
+            <Icon sx={{ fontSize: 21 }} />
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="subtitle1" fontWeight={750} sx={{ lineHeight: 1.3 }}>
+              {title}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {description}
+            </Typography>
+          </Box>
+          </Stack>
+        <Chip size="small" label={loading ? "…" : products.length} sx={{ fontWeight: 700, minWidth: 34 }} />
+      </Stack>
+
+      {loading ? (
+        <Box sx={{
+          display: "grid",
+          gap: 2.25,
+          gridTemplateColumns: { xs: "repeat(1, 1fr)", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
+        }}>
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} variant="rounded" sx={{ aspectRatio: "4 / 4.2", borderRadius: "16px" }} />
+          ))}
+        </Box>
+      ) : products.length ? (
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2.25,
+            gridTemplateColumns: { xs: "repeat(1, 1fr)", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
+          }}
+        >
+          {products.map((product) => (
+            <ProductTile
+              key={idOf(product)}
+              product={product}
+              inCartQty={cartQtyByProduct[idOf(product)] || 0}
+              disabled={disabled || (siteVisitProductsDisabled && Boolean(product.requiresSiteVisit))}
+              onSelect={onSelect}
+            />
+          ))}
+        </Box>
+      ) : (
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ px: 2, py: 2.5, border: 1, borderColor: "divider", borderRadius: "12px", bgcolor: "background.default" }}
+        >
+          No matching products in this group.
+        </Typography>
+      )}
+    </Box>
+
+    {disabled ? (
+      <>
+        <Box
+          aria-hidden="true"
+          sx={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: "12px",
+            bgcolor: "rgba(100, 116, 139, 0.08)",
+            pointerEvents: "none",
+          }}
+        />
+        <Alert
+          severity="info"
+          variant="outlined"
+          sx={{
+            position: "relative",
+            zIndex: 1,
+            mt: 1.5,
+            py: 0.25,
+            "& .MuiAlert-message": { py: 0.35, fontSize: "0.8rem" },
+          }}
+        >
+          {helperMessage}
+        </Alert>
+      </>
+    ) : null}
+  </Box>
+);
 
 const ProductTile = ({ product, inCartQty, onSelect, disabled = false }) => {
   const theme = useTheme();
@@ -256,12 +379,15 @@ export const ProductCatalog = ({
   onSelect,
   loading = false,
   siteVisitProductsDisabled = false,
+  regularProductsDisabled = false,
 }) => {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? products.filter((p) => nameOf(p).toLowerCase().includes(q)) : products;
   }, [products, query]);
+  const regularProducts = filtered.filter((product) => !product.requiresSiteVisit);
+  const siteVisitProducts = filtered.filter((product) => product.requiresSiteVisit);
 
   return (
     <Stack spacing={2.5}>
@@ -276,7 +402,7 @@ export const ProductCatalog = ({
             Choose a product
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            Tap a product to pick its options and add it to the cart.
+            Browse products by the type of service they need.
           </Typography>
         </Box>
         <Box
@@ -310,44 +436,59 @@ export const ProductCatalog = ({
         </Box>
       </Stack>
 
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2.25,
-          gridTemplateColumns: {
-            xs: "repeat(1, 1fr)",
-            sm: "repeat(2, 1fr)",
-            md: "repeat(3, 1fr)",
-          },
-        }}
-      >
-        {loading
-          ? Array.from({ length: 4 }, (_, i) => (
-              <Skeleton
-                key={i}
-                variant="rounded"
-                sx={{
-                  aspectRatio: "4 / 4.2",
-                  borderRadius: "16px",
-                  height: "auto",
-                }}
-              />
-            ))
-          : filtered.map((product) => (
-              <ProductTile
-                key={idOf(product)}
-                product={product}
-                inCartQty={cartQtyByProduct[idOf(product)] || 0}
-                disabled={siteVisitProductsDisabled && Boolean(product.requiresSiteVisit)}
-                onSelect={onSelect}
-              />
-            ))}
-      </Box>
       {!loading && !filtered.length ? (
         <Typography color="text.secondary" textAlign="center" sx={{ py: 4 }}>
           No products match “{query}”.
         </Typography>
-      ) : null}
+      ) : (
+        <>
+          <ProductGroup
+            title="Products without Site Visit"
+            description="Select products ready for delivery or installation."
+            icon={LocalMallOutlined}
+            products={regularProducts}
+            loading={loading}
+            cartQtyByProduct={cartQtyByProduct}
+            onSelect={onSelect}
+            siteVisitProductsDisabled={siteVisitProductsDisabled}
+            accent="primary"
+            disabled={regularProductsDisabled}
+            helperMessage="Normal products cannot be added when a Site Visit product is in the cart. Remove the Mosquito Net product to continue."
+          />
+
+          <Divider
+            sx={{
+              color: "text.secondary",
+              "&::before, &::after": { borderColor: "divider" },
+            }}
+          >
+            <Chip
+              label="OR"
+              size="small"
+              sx={{
+                px: 0.5,
+                fontSize: "0.7rem",
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                color: "text.secondary",
+                bgcolor: "background.default",
+              }}
+            />
+          </Divider>
+
+          <ProductGroup
+            title="Products requiring Site Visit"
+            description="A specialist will visit to assess and confirm the work."
+            icon={ConstructionOutlined}
+            products={siteVisitProducts}
+            loading={loading}
+            cartQtyByProduct={cartQtyByProduct}
+            onSelect={onSelect}
+            siteVisitProductsDisabled={siteVisitProductsDisabled}
+            accent="warning"
+          />
+        </>
+      )}
     </Stack>
   );
 };

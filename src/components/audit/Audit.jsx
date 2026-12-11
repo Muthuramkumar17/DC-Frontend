@@ -23,7 +23,6 @@ import { listAuditLogs } from "../../services/api.js";
 import { useApi } from "../../hooks/useApi.js";
 import { useDebounce } from "../../hooks/useDebounce.js";
 import DataTable from "../common/DataTable.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import { ErrorBanner, FilterBar, GrowBox, PageStack } from "../../theme/styles/common.styles.js";
 
@@ -90,27 +89,12 @@ const Audit = () => {
       {/* Page header */}
       <Stack direction="row" alignItems="flex-start" justifyContent="space-between" flexWrap="wrap" gap={2}>
         <Stack direction="row" alignItems="center" gap={1.5}>
-          <Box
-            sx={{
-              width: 40,
-              height: 40,
-              borderRadius: 1,
-              bgcolor: "primary.main",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "primary.contrastText",
-            }}
-          >
-            <HistoryOutlinedIcon fontSize="small" />
-          </Box>
+          
           <Box>
-            <Typography variant="h5" fontWeight={700} lineHeight={1.2}>
+            <Typography variant="h2" fontWeight={700} lineHeight={1.2}>
               Audit Logs
             </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Immutable record of every system change
-            </Typography>
+          
           </Box>
         </Stack>
       </Stack>
@@ -172,17 +156,15 @@ const Audit = () => {
       {/* Error */}
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
 
-      {/* Loading */}
-      {isLoading ? <Loader /> : null}
-
       {/* Empty */}
       {!isLoading && !error && !(data || []).length ? <EmptyState message={AUDIT.EMPTY} /> : null}
 
       {/* Table */}
-      {!isLoading && (data || []).length ? (
+      {(isLoading || (data || []).length > 0) ? (
         <DataTable
           columns={AUDIT.COLUMNS}
           rows={data}
+          loading={isLoading}
           meta={meta}
           onPageChange={(nextPage, nextLimit) => {
             setPage(nextPage);

@@ -31,7 +31,6 @@ client.interceptors.response.use(
 
     if (isGetRequest && isTransientFailure && retryCount < MAX_GET_RETRIES) {
       config._readRetryCount = retryCount + 1;
-      await new Promise((resolve) => setTimeout(resolve, config._readRetryCount * 1000));
       return client.request(config);
     }
 
@@ -78,29 +77,18 @@ export const getMe = async () => {
   return response.data || response.user || response;
 };
 export const getDashboard = async () => {
-  const [orders, products, technicians] = await Promise.all([
-    listOrders(),
-    listMaster("products"),
-    listTechnicians(),
-  ]);
-  const orderRows = orders.data || [];
-  const today = new Date().toISOString().slice(0, 10);
-  const todayRows = orderRows.filter((row) => row.createdAt?.slice(0, 10) === today);
+  const summary = await getOrderSummary();
+  const summaryData = summary.data || summary;
   return {
     data: {
-      kpis: {
-        ordersToday: todayRows.length,
-        pendingOrders: orderRows.filter((row) => !["COMPLETED", "CANCELLED"].includes(row.status)).length,
-        completedOrders: orderRows.filter((row) => row.status === "COMPLETED").length,
-        availableTechnicians: (technicians.data || []).filter((row) => row.isAvailable !== false).length,
-      },
-      catalogPreview: (products.data || []).slice(0, 6),
-      todayOrders: todayRows,
+      kpis: summaryData.kpis || {},
+      todayOrders: summaryData.todayOrders || [],
     },
   };
 };
 
 export const listAuditLogs = (params) => get("/audit-logs", { params });
+export const createAuditLog = (payload) => post("/audit-logs", payload);
 export const listCustomers = (params) => get("/customers", { params });
 export const createCustomer = (payload) => post("/customers", payload);
 export const updateCustomer = (id, payload) => put(`/customers/${id}`, payload);
@@ -108,9 +96,14 @@ export const removeCustomer = (id) => del(`/customers/${id}`);
 
 export const listAddresses = async (customerId) => {
   const response = await get("/addresses", { params: customerId ? { customer: customerId } : undefined });
-  return customerId
-    ? { ...response, data: (response.data || []).filter((row) => String(row.customer?._id || row.customer) === String(customerId)) }
-    : response;
+  const rows = response.data || [];
+  const addresses = customerId
+    ? rows.filter((row) =>
+        String(row.customer?._id || row.customer) === String(customerId) &&
+        row.isActive !== false
+      )
+    : rows;
+  return { ...response, data: addresses };
 };
 export const getAddress = (id) => get(`/addresses/${id}`);
 export const createAddress = (customerIdOrPayload, maybePayload) => {
@@ -122,7 +115,7 @@ export const createAddress = (customerIdOrPayload, maybePayload) => {
 };
 export const updateAddress = (id, payload) => put(`/addresses/${id}`, payload);
 export const removeAddress = (id) => del(`/addresses/${id}`);
-export const setDefaultAddress = (id) => put(`/addresses/${id}`, { isActive: true });
+export const setDefaultAddress = (id) => put(`/addresses/${id}/default`, {});
 
 export const listUsers = (params) => get("/users", { params });
 export const createUser = (payload) => post("/users", payload);
@@ -147,7 +140,9 @@ export const putTechnicianSkills = (id, rows) => updateTechnician(id, { skillIds
 export const setTechnicianAvailability = (id, isAvailable) => updateTechnician(id, { isAvailable });
 
 export const listOrders = (params) => get("/orders", { params });
+export const getOrderSummary = () => get("/orders/summary");
 export const getOrder = (id) => get(`/orders/${id}`);
+export const getOrderWorkflow = (id) => get(`/orders/${id}/workflow`);
 export const createOrder = (payload) => post("/orders", payload);
 export const createOrderCheckout = (payload) => post("/orders/checkout", payload);
 export const updateOrder = (id, payload) => put(`/orders/${id}`, payload);
@@ -155,8 +150,8 @@ export const updateOrderFulfillmentGroup = (orderId, groupKey, payload, groupTyp
   put(`/orders/${orderId}/fulfillment-groups/${encodeURIComponent(groupKey)}`, { ...payload, groupType });
 export const updateOrderSiteVisitQuote = (orderId, payload) =>
   put(`/orders/${orderId}/site-visit-quote`, payload);
-export const cancelOrder = (id, payload = {}) => updateOrder(id, { ...payload, status: "CANCELLED" });
-export const confirmOrder = (id, payload = {}) => updateOrder(id, { ...payload, status: "CONFIRMED" });
+export const cancelOrder = (id, payload = {}) => updateOrder(id, payload);
+export const confirmOrder = (id, payload = {}) => updateOrder(id, payload);
 export const patchOrderStatus = (id, payload) => updateOrder(id, payload);
 export const listOrderStatuses = (params) =>
   get("/order-statuses", { params });
@@ -201,10 +196,12 @@ export const getQuote = async (payload) => {
     },
   };
 };
-export const getOrderInvoice = async (id) => {
+export const getOrderInvoice = async (id, { includePayments = true } = {}) => {
   const [invoiceResponse, paymentResponse] = await Promise.all([
     get("/invoices", { params: { orderId: id } }),
-    get("/payments", { params: { orderId: id } }),
+    includePayments
+      ? get("/payments", { params: { orderId: id } })
+      : Promise.resolve({ data: [] }),
   ]);
   const invoices = invoiceResponse?.data || invoiceResponse?.items || [];
   const invoice = invoices.find(
@@ -217,8 +214,10 @@ export const getOrderInvoice = async (id) => {
     },
   };
 };
+export const getInvoiceConfiguration = () => get("/invoice-configuration");
+export const updateInvoiceConfiguration = (payload) => put("/invoice-configuration", payload);
 export const generateOrderInvoice = async (id, order = null) => {
-  const existing = await getOrderInvoice(id);
+  const existing = await getOrderInvoice(id, { includePayments: false });
   if (existing.data.invoice) return existing;
 
   const orderResponse = order ? { data: order } : await getOrder(id);
@@ -309,6 +308,11 @@ const toProductFormData = (payload) => {
 export const listMaster = async (resource, params) => {
   const response = await get(`/${resource}`, { params });
   let rows = response.data || [];
+  if (params?.includeInactive === true) {
+    rows = rows.filter((row) => row.isActive === false);
+  } else if (params?.includeInactive === false) {
+    rows = rows.filter((row) => row.isActive !== false);
+  }
   if (params?.productId && resource === "product-attributes") {
     rows = rows.filter((row) => String(row.productId?._id || row.productId) === String(params.productId));
   }
@@ -318,6 +322,9 @@ export const listMaster = async (resource, params) => {
   if (params?.productId && resource === "product-variants") {
     rows = rows.filter((row) => String(row.productId?._id || row.productId) === String(params.productId));
   }
+  if (import.meta.env.DEV && resource === "product-pricings") {
+    console.debug("[pricing] response", { includeInactive: params?.includeInactive, count: rows.length, active: rows.filter((row) => row.isActive === true).length, inactive: rows.filter((row) => row.isActive === false).length });
+  }
   return { ...response, data: rows };
 };
 export const createMaster = (resource, payload) =>
@@ -325,7 +332,13 @@ export const createMaster = (resource, payload) =>
 export const updateMaster = (resource, id, payload) =>
   put(`/${resource}/${id}`, resource === "products" && hasProductImageFile(payload) ? toProductFormData(payload) : payload);
 export const removeMaster = (resource, id) => del(`/${resource}/${id}`);
-export const setMasterActive = (resource, id, payload) => put(`/${resource}/${id}`, { isActive: payload === true || payload?.isActive });
+export const setMasterActive = (resource, id, payload) =>
+  put(
+    `/${resource}/${id}`,
+    payload && typeof payload === "object"
+      ? payload
+      : { isActive: payload === true },
+  );
 
 export const getProductAttributes = async (id) => {
   const response = await getProductOptions(id);
@@ -385,8 +398,12 @@ const formatTimeInMinutes = (value) => {
 
 export const listVisits = async (params) => {
   // Orders are the source of truth for calendar appointments.
+  const orderParams = { ...params };
+  orderParams.view = "calendar";
+  delete orderParams.status;
+  delete orderParams.workflowGroup;
   const [ordersRes, timeSlotRes] = await Promise.all([
-    listOrders(params),
+    listOrders(orderParams),
     listMaster("time-slots"),
   ]);
   const orders = ordersRes.data || ordersRes.items || [];
@@ -394,11 +411,15 @@ export const listVisits = async (params) => {
   const slotsById = new Map(timeSlots.map((slot) => [String(slot._id), slot]));
 
   const items = orders.map((order) => {
-    const visitFirst = Boolean(order.requiresSiteVisit || order.siteVisitDate);
+    const visitFirst = order.workflow?.flow === "SITE_VISIT";
     const preferredGroupType = visitFirst ? "SITE_VISIT" : "DELIVERY";
     const scheduleGroup =
       order.fulfillmentGroups?.find((group) => group.type === preferredGroupType) ||
       order.fulfillmentGroups?.[0];
+    const installationScheduleGroup = order.fulfillmentGroups?.find(
+      (group) => group.type === "DELIVERY",
+    );
+    const workflow = scheduleGroup?.workflow || order.workflow;
     const visitType = scheduleGroup?.type || preferredGroupType;
     const isSiteVisit = visitType === "SITE_VISIT";
     const scheduledDateValue =
@@ -413,6 +434,13 @@ export const listVisits = async (params) => {
     const scheduledDate = Number.isNaN(date.getTime())
       ? null
       : date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const installationDateValue =
+      installationScheduleGroup?.date || order.installationDate || order.preferredDeliveryDate || null;
+    const installationDate = installationDateValue ? new Date(installationDateValue) : null;
+    const installationScheduledDate =
+      installationDate && !Number.isNaN(installationDate.getTime())
+        ? installationDate.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+        : null;
     const timeSlotRef =
       (isSiteVisit
         ? order.siteVisitTimeSlotId || scheduleGroup?.timeSlotId
@@ -424,6 +452,16 @@ export const listVisits = async (params) => {
       timeSlotRef && typeof timeSlotRef === "object" && timeSlotRef.startTime
         ? timeSlotRef
         : slotsById.get(String(timeSlotRef)) || null;
+    const installationTimeSlotRef =
+      installationScheduleGroup?.timeSlotId ||
+      order.installationTimeSlotId ||
+      order.preferredTimeSlotId;
+    const installationTimeSlot =
+      installationTimeSlotRef &&
+      typeof installationTimeSlotRef === "object" &&
+      installationTimeSlotRef.startTime
+        ? installationTimeSlotRef
+        : slotsById.get(String(installationTimeSlotRef)) || null;
     const legacyStart = order.scheduledTime?.split(/\s*[-–]\s*/)[0];
     const scheduledStartTime =
       (isSiteVisit
@@ -435,14 +473,39 @@ export const listVisits = async (params) => {
         ? order.siteVisitEndTime || scheduleGroup?.endTime
         : order.installationEndTime || order.preferredEndTime || scheduleGroup?.endTime) ||
       order.siteVisitEndTime;
+    const installationStartTime =
+      installationScheduleGroup?.startTime || order.installationStartTime || order.preferredStartTime;
+    const installationEndTime =
+      installationScheduleGroup?.endTime || order.installationEndTime || order.preferredEndTime;
+    const installationStartMinutes = parseTimeInMinutes(
+      installationStartTime || installationTimeSlot?.startTime,
+    );
+    const installationEndMinutes = parseTimeInMinutes(
+      installationEndTime || installationTimeSlot?.endTime,
+    );
     const startMinutes =
       parseTimeInMinutes(scheduledStartTime || timeSlot?.startTime || legacyStart) ?? 10 * 60;
     const endMinutes =
       parseTimeInMinutes(scheduledEndTime || timeSlot?.endTime) ?? startMinutes + 120;
     const toIstInstant = (minutes) =>
       new Date(Date.parse(`${scheduledDate}T00:00:00+05:30`) + minutes * 60000).toISOString();
+    const installationTimeSlotLabel =
+      installationStartMinutes !== null && installationEndMinutes !== null
+        ? `${formatTimeInMinutes(installationStartMinutes)} - ${formatTimeInMinutes(installationEndMinutes)}`
+        : installationStartMinutes !== null
+          ? formatTimeInMinutes(installationStartMinutes)
+          : installationEndMinutes !== null
+            ? formatTimeInMinutes(installationEndMinutes)
+            : null;
+    const installationScheduledStart =
+      installationScheduledDate && installationStartMinutes !== null
+        ? new Date(
+            Date.parse(`${installationScheduledDate}T00:00:00+05:30`) +
+              installationStartMinutes * 60000,
+          ).toISOString()
+        : null;
     const slotString = `${formatTimeInMinutes(startMinutes)} - ${formatTimeInMinutes(endMinutes)}`;
-    const visitStatus = String(order.status || scheduleGroup?.status || "PENDING").toUpperCase();
+    const visitStatus = workflow?.currentStatus;
 
     return {
       _id: order._id,
@@ -456,10 +519,30 @@ export const listVisits = async (params) => {
         ),
       },
       customer: order.customerId,
-      technician: order.technicianId || null,
+      technician: scheduleGroup?.technicianId || order.technicianId || null,
+      installationTechnician:
+        installationScheduleGroup?.technicianId || order.technicianId || null,
+      installationItems: (order.items || []).filter(
+        (item) =>
+          !item.scheduleGroupKey ||
+          !installationScheduleGroup ||
+          item.scheduleGroupKey === installationScheduleGroup.key,
+      ),
+      installationStatus:
+        installationScheduleGroup?.workflow?.currentStatus ||
+        order.workflow?.currentStatus ||
+        workflow?.currentStatus ||
+        order.status,
+      installationScheduleStatus: installationScheduleGroup?.status,
+      isAllocated: workflow?.isTechnicianAssigned,
+      workflow,
+      allowedActions: workflow?.allowedActions || {},
       visitType: isSiteVisit ? "SITE_VISIT" : "SERVICE",
       scheduleGroupKey: scheduleGroup?.key || (isSiteVisit ? "SITE_VISIT" : "DELIVERY"),
       scheduledDate,
+      installationScheduledDate,
+      installationScheduledStart,
+      installationTimeSlot: installationTimeSlotLabel,
       scheduledStart: scheduledDate ? toIstInstant(startMinutes) : null,
       scheduledEnd: scheduledDate ? toIstInstant(endMinutes) : null,
       scheduledHour: Math.floor(startMinutes / 60) % 24,
@@ -476,6 +559,7 @@ export const listVisits = async (params) => {
   const filteredItems = items.filter((visit) => {
     if (params?.date && visit.scheduledDate !== params.date) return false;
     if (params?.status && visit.status !== params.status) return false;
+    if (params?.workflowGroup && visit.workflow?.workflowGroup !== params.workflowGroup) return false;
     if (params?.visitType && visit.visitType !== params.visitType) return false;
     if (params?.technician) {
       const technicianId = visit.technician?._id || visit.technician;
@@ -490,7 +574,14 @@ export const listVisits = async (params) => {
 export const listMyVisits = (params) => listVisits(params);
 export const allocateVisit = (id, payload) => post("/technician-allocations", { ...payload, serviceTransactionId: id, allocatedDate: new Date().toISOString() });
 export const reassignVisit = (id, payload) => put(`/technician-allocations/${id}`, payload);
-export const startVisit = (id, payload = {}) => updateServiceSchedule(id, { ...payload, status: "IN_PROGRESS" });
-export const completeVisit = (id, payload = {}) => updateServiceSchedule(id, { ...payload, status: "COMPLETED" });
-export const cancelVisit = (id, payload = {}) => updateServiceSchedule(id, { ...payload, status: "CANCELLED" });
+const updateVisitWorkflow = (id, { scheduleGroupKey, visitType, ...payload } = {}) =>
+  updateOrderFulfillmentGroup(
+    id,
+    scheduleGroupKey,
+    payload,
+    visitType === "SITE_VISIT" ? "SITE_VISIT" : "DELIVERY",
+  );
+export const startVisit = (id, payload = {}) => updateVisitWorkflow(id, payload);
+export const completeVisit = (id, payload = {}) => updateVisitWorkflow(id, payload);
+export const cancelVisit = (id, payload = {}) => updateVisitWorkflow(id, payload);
 

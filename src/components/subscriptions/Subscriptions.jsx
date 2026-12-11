@@ -21,7 +21,6 @@ import { useNotifier } from "../../context/NotifierContext.jsx";
 import { formatCurrency, humanize, todayIstDate } from "../../utils/format.js";
 import PageHeader from "../common/PageHeader.jsx";
 import DataTable from "../common/DataTable.jsx";
-import Loader from "../common/Loader.jsx";
 import EmptyState from "../common/EmptyState.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import StatusChip from "../common/StatusChip.jsx";
@@ -40,8 +39,10 @@ const ErrorPanel = ({ error, onRetry }) => (
 /** Subscription list and detail. */
 export const Subscriptions = () => {
   const navigate = useNavigate();
-  const { canWrite: canWritePermission } = usePermission();
-  const canWrite = canWritePermission(PERMISSION_MODULE.SUBSCRIPTIONS);
+  const { canCreate, canUpdate } = usePermission();
+  const canCreateSubscription = canCreate(PERMISSION_MODULE.SUBSCRIPTIONS);
+  const canUpdateSubscription = canUpdate(PERMISSION_MODULE.SUBSCRIPTIONS);
+  const canWrite = canUpdateSubscription;
   const { notify } = useNotifier();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -137,7 +138,7 @@ export const Subscriptions = () => {
       <PageHeader
         title={SUBSCRIPTIONS.TITLE}
         actions={
-          canWrite ? (
+          canCreateSubscription ? (
             <Button variant="contained" onClick={() => navigate("/subscriptions/new")}>
               {SUBSCRIPTIONS.NEW}
             </Button>
@@ -153,12 +154,12 @@ export const Subscriptions = () => {
         </GrowBox>
       </FilterBar>
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
-      {isLoading ? <Loader /> : null}
       {!isLoading && !error && !(data || []).length ? <EmptyState message={SUBSCRIPTIONS.EMPTY} /> : null}
-      {!isLoading && (data || []).length ? (
+      {(isLoading || (data || []).length > 0) ? (
         <DataTable
           columns={SUBSCRIPTIONS.COLUMNS}
           rows={data || []}
+          loading={isLoading}
           meta={meta}
           onPageChange={(nextPage, nextLimit) => {
             setPage(nextPage);
@@ -173,7 +174,7 @@ export const Subscriptions = () => {
               label: SUBSCRIPTIONS.CANCEL,
               require: "write",
               onClick: setCancelRow,
-              hidden: (row) => row.status === "CANCELLED" || row.isCompleted,
+              hidden: (row) => !canUpdateSubscription || row.status === "CANCELLED" || row.isCompleted,
             },
           ]}
         />
@@ -206,10 +207,10 @@ export const Subscriptions = () => {
                   onChange={(event) => setConfirmValues((current) => ({ ...current, startTime: event.target.value }))}
                   disabled={slotsLoading || !slots.length}
                   error={Boolean(slotsError)}
-                  helperText={slotsError?.message || (slotsLoading ? "Loading available times…" : undefined)}
+                  helperText={slotsError?.message || undefined}
                 >
                   <MenuItem value="" disabled>
-                    {slotsLoading ? "Loading available times…" : slotsError ? "Unable to load times" : slots.length ? "Select a time" : "No available times"}
+                    {slotsError ? "Unable to load times" : slots.length ? "Select a time" : "No available times"}
                   </MenuItem>
                   {slots.map((slot) => <MenuItem key={slot.startTime} value={slot.startTime}>{slot.startTime} – {slot.endTime}</MenuItem>)}
                 </TextField>

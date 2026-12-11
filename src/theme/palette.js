@@ -14,12 +14,18 @@ export const BRAND = {
 };
 
 const STATUS_TONES_LIGHT = {
+  neutral:            { bg: "#F1F4F6", color: "#46575D", border: "#D5DDE1" },
+  siteVisit:          { bg: "#E8F0FE", color: "#1D4ED8", border: "#BFD3FB" },
+  quote:              { bg: "#F3EAFE", color: "#6D28D9", border: "#DCC8FA" },
+  assigned:           { bg: "#E3F2FD", color: "#0B6AA8", border: "#B3D9F2" },
+  inProgress:         { bg: "#FFF1DB", color: "#B45309", border: "#F7D49C" },
+  completed:          { bg: "#E0F6EA", color: "#0F7A4F", border: "#A8E0C3" },
+  cancelled:          { bg: "#FDE8E8", color: "#B42323", border: "#F5BCBC" },
   PENDING:            { bg: "#F1F4F6", color: "#46575D", border: "#D5DDE1" },
   DRAFT:              { bg: "#F1F4F6", color: "#46575D", border: "#D5DDE1" },
   SITE_VISIT:         { bg: "#E8F0FE", color: "#1D4ED8", border: "#BFD3FB" },
   SITE_VISIT_PENDING: { bg: "#E8F0FE", color: "#1D4ED8", border: "#BFD3FB" },
   QUOTED:             { bg: "#F3EAFE", color: "#6D28D9", border: "#DCC8FA" },
-  CONFIRMED:          { bg: "#E2F5F2", color: "#0A6B62", border: "#A9DDD6" },
   ASSIGNED:           { bg: "#E3F2FD", color: "#0B6AA8", border: "#B3D9F2" },
   IN_PROGRESS:        { bg: "#FFF1DB", color: "#B45309", border: "#F7D49C" },
   COMPLETED:          { bg: "#E0F6EA", color: "#0F7A4F", border: "#A8E0C3" },
@@ -31,12 +37,18 @@ const STATUS_TONES_LIGHT = {
 };
 
 const STATUS_TONES_DARK = {
+  neutral:            { bg: "#1B2726", color: "#C4D2CF", border: "#2B3C3A" },
+  siteVisit:          { bg: "#172B4D", color: "#9DC0FF", border: "#244B8F" },
+  quote:              { bg: "#2E1B52", color: "#D8C4FA", border: "#573299" },
+  assigned:           { bg: "#0C3350", color: "#8CCBF2", border: "#175E8F" },
+  inProgress:         { bg: "#432A0A", color: "#F7C97A", border: "#7A4E10" },
+  completed:          { bg: "#0D3B29", color: "#7FDDAA", border: "#17674A" },
+  cancelled:          { bg: "#451616", color: "#F4B1B1", border: "#7F2626" },
   PENDING:            { bg: "#1B2726", color: "#C4D2CF", border: "#2B3C3A" },
   DRAFT:              { bg: "#1B2726", color: "#C4D2CF", border: "#2B3C3A" },
   SITE_VISIT:         { bg: "#172B4D", color: "#9DC0FF", border: "#244B8F" },
   SITE_VISIT_PENDING: { bg: "#172B4D", color: "#9DC0FF", border: "#244B8F" },
   QUOTED:             { bg: "#2E1B52", color: "#D8C4FA", border: "#573299" },
-  CONFIRMED:          { bg: "#0F3B36", color: "#7FD6CA", border: "#17665D" },
   ASSIGNED:           { bg: "#0C3350", color: "#8CCBF2", border: "#175E8F" },
   IN_PROGRESS:        { bg: "#432A0A", color: "#F7C97A", border: "#7A4E10" },
   COMPLETED:          { bg: "#0D3B29", color: "#7FDDAA", border: "#17674A" },

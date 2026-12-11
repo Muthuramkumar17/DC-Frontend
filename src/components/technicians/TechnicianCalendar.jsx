@@ -60,11 +60,11 @@ export const TechnicianCalendar = () => {
   // Filter visits by selected technician
   const filteredVisits = visits.filter((v) => {
     if (selectedTechId === "ALL") return true;
-    if (selectedTechId === "UNASSIGNED") return !v.technician;
+    if (selectedTechId === "UNASSIGNED") return v.workflow?.isTechnicianAssignmentStage === true;
     return (v.technician?._id || v.technician) === selectedTechId;
   });
 
-  const unassignedCount = visits.filter((v) => !v.technician && v.status !== "CANCELLED").length;
+  const unassignedCount = visits.filter((v) => v.workflow?.isTechnicianAssignmentStage === true).length;
 
   // Calendar cells
   const firstDay = new Date(year, month, 1).getDay();
@@ -150,7 +150,7 @@ export const TechnicianCalendar = () => {
                         sx={{
                           p: 0.5,
                           borderRadius: 1,
-                          bgcolor: v.technician ? "primary.light" : "warning.light",
+                          bgcolor: v.workflow?.isTechnicianAssigned ? "primary.light" : "warning.light",
                           color: "text.primary",
                           fontSize: "0.7rem",
                           overflow: "hidden",
@@ -158,7 +158,7 @@ export const TechnicianCalendar = () => {
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {v.technician?.name ? v.technician.name.split(" ")[0] : "⚠️ Unassigned"}: {v.customer?.fullName?.split(" ")[0] || "Customer"}
+                        {v.workflow?.isTechnicianAssigned ? v.technician?.name?.split(" ")[0] || "Assigned" : "⚠️ Unassigned"}: {v.customer?.fullName?.split(" ")[0] || "Customer"}
                       </Box>
                     ))}
                     {dayVisits.length > 3 && (

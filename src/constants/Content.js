@@ -283,7 +283,7 @@ export const CUSTOMERS = {
     { name: "state", label: "State", type: "text", required: true },
     { name: "pincode", label: "Pincode", type: "text" },
   ],
-  ADDRESS_LABELS: ["HOME", "OFFICE", "BILLING", "SERVICE"],
+  ADDRESS_LABELS: ["HOME", "OFFICE"],
 };
 
 export const TECHNICIANS = {
@@ -352,7 +352,6 @@ export const CONFIRM = {
   CANCEL_BODY: "Open visits will be cancelled and allocations released.",
 };
 
-export const VISIT_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 export const VISIT_TYPES = ["SITE_VISIT", "SERVICE"];
 export const AUDIT_ACTIONS = ["CREATE", "UPDATE", "DELETE"];
 
@@ -363,12 +362,14 @@ export const MASTER_CONFIG = {
     search: true,
     columns: [
       { key: "productName", label: "Product Name" },
+        { key: "hsnSac", label: "HSN/SAC" },
       { key: "description", label: "Description" },
       { key: "displayOrder", label: "Order" },
     ],
     fields: [
       { name: "productCode", label: "Product code", type: "text" },
       { name: "productName", label: "Product name", type: "text", required: true },
+      { name: "hsnSac", label: "HSN/SAC", type: "text" },
       { name: "requiresSiteVisit", label: "Requires site visit", type: "switch" },
       { name: "imageFile", label: "Product image", type: "image", previewField: "imageUrl" },
       { name: "displayOrder", label: "Display order", type: "number" },
@@ -423,7 +424,7 @@ export const MASTER_CONFIG = {
   pricing: {
     endpoint: "product-pricings",
     title: "Pricing",
-    search: false,
+    search: true,
     columns: [
       { key: "productVariantDisplay", label: "Product and attributes", width: "64%", align: "left" },
       { key: "price", label: "Price", currency: true, width: "22%", align: "right" },

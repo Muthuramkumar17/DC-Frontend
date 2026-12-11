@@ -5,13 +5,12 @@
  *   smooth transitions, unified centered Order Tracking modal, and acknowledgement slip printing.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
-import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -25,6 +24,7 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Popover from "@mui/material/Popover";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -44,6 +44,7 @@ import CalendarTodayOutlined from "@mui/icons-material/CalendarTodayOutlined";
 import CancelOutlined from "@mui/icons-material/CancelOutlined";
 import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import Close from "@mui/icons-material/Close";
+import FilterAltOff from "@mui/icons-material/FilterAltOff";
 import HourglassEmptyOutlined from "@mui/icons-material/HourglassEmptyOutlined";
 import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
@@ -51,7 +52,6 @@ import ListAltOutlined from "@mui/icons-material/ListAltOutlined";
 import LocalShippingOutlined from "@mui/icons-material/LocalShippingOutlined";
 import PrintOutlined from "@mui/icons-material/PrintOutlined";
 import RefreshOutlined from "@mui/icons-material/RefreshOutlined";
-import RestartAlt from "@mui/icons-material/RestartAlt";
 import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
 import VisibilityOutlined from "@mui/icons-material/VisibilityOutlined";
@@ -76,37 +76,24 @@ import { ErrorBanner, PageStack } from "../../theme/styles/common.styles.js";
 import { formatCurrency, todayIstDate } from "../../utils/format.js";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import EmptyState from "../common/EmptyState.jsx";
-import Loader from "../common/Loader.jsx";
 import AcknowledgementSlip, { buildOrderAcknowledgement } from "./AcknowledgementSlip.jsx";
 import OrderDetailsDrawer from "./OrderDetailsDrawer.jsx";
 import {
-  computeOrderProgress,
   formatShortDate,
   formatSlotTimeLabel,
   formatVariantLabel,
   getProductVisual,
   handleProductImageError,
   getStatusThemeMeta,
-  isTerminalOrderStatus,
   refId,
 } from "./orderTrackingConfig.js";
 
 const VIEW_TABS = [
-  { id: "ALL", label: "All Orders", Icon: ListAltOutlined, statuses: null },
-  {
-    id: "PENDING",
-    label: "Pending",
-    Icon: HourglassEmptyOutlined,
-    statuses: ["DRAFT", "PENDING", "SITE_VISIT_PENDING", "QUOTED"],
-  },
-  {
-    id: "IN_PROGRESS",
-    label: "In Progress",
-    Icon: LocalShippingOutlined,
-    statuses: ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"],
-  },
-  { id: "COMPLETED", label: "Completed", Icon: CheckCircleOutline, statuses: ["COMPLETED"] },
-  { id: "CANCELLED", label: "Cancelled", Icon: CancelOutlined, statuses: ["CANCELLED"] },
+  { id: "ALL", label: "All Orders", Icon: ListAltOutlined, workflowGroup: null },
+  { id: "PENDING", label: "Pending", Icon: HourglassEmptyOutlined, workflowGroup: "PENDING" },
+  { id: "IN_PROGRESS", label: "In Progress", Icon: LocalShippingOutlined, workflowGroup: "IN_PROGRESS" },
+  { id: "COMPLETED", label: "Completed", Icon: CheckCircleOutline, workflowGroup: "COMPLETED" },
+  { id: "CANCELLED", label: "Cancelled", Icon: CancelOutlined, workflowGroup: "CANCELLED" },
 ];
 
 const DATE_PRESETS = [
@@ -127,18 +114,13 @@ const ErrorPanel = ({ error, onRetry }) => (
 /** Displays the backend-defined current status as wording rather than a stepper. */
 const OrderStatusCell = ({ order, orderStatuses = [] }) => {
   const theme = useTheme();
-  const isSiteVisit = Boolean(
-    order?.requiresSiteVisit ||
-    order?.fulfillmentGroups?.some((group) => group.type === "SITE_VISIT") ||
-    order?.items?.some((item) => item.scheduleGroupKey === "SITE_VISIT"),
-  );
-  const { status } = computeOrderProgress(order, null, isSiteVisit, orderStatuses);
+  const status = order?.workflow?.displayStatus?.code || order?.workflow?.currentStatus;
   const statusMeta = getStatusThemeMeta(theme, status, orderStatuses);
   const StatusIcon = statusMeta.Icon;
   return (
-    <Box sx={{ display: "flex", justifyContent: "flex-start" }}>
+    <Stack direction="row" spacing={0.75} alignItems="center">
+      <StatusIcon sx={{ fontSize: 17, color: statusMeta.color, flexShrink: 0 }} />
       <Chip
-        icon={<StatusIcon sx={{ fontSize: 16 }} />}
         label={statusMeta.label}
         size="small"
         sx={{
@@ -147,10 +129,9 @@ const OrderStatusCell = ({ order, orderStatuses = [] }) => {
           color: statusMeta.color,
           border: `1px solid ${statusMeta.border}`,
           fontWeight: 700,
-          "& .MuiChip-icon": { color: "inherit" },
         }}
       />
-    </Box>
+    </Stack>
   );
 };
 
@@ -158,10 +139,24 @@ const OrderStatusCell = ({ order, orderStatuses = [] }) => {
 export const Orders = ({ onNavigateNew }) => {
   const theme = useTheme();
   const navigate = useNavigate();
-  const { canWrite: canWritePermission, canRead: canReadPermission } = usePermission();
-  const canWrite = canWritePermission(PERMISSION_MODULE.ORDERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const customerFilterId = searchParams.get("customerId") || "";
+  const { canRead: canReadPermission, canCreate, canUpdate } = usePermission();
+  const canWrite = canUpdate(PERMISSION_MODULE.ORDERS);
+  const canCreateOrder = canCreate(PERMISSION_MODULE.ORDERS);
   const canReadInvoices = canReadPermission(PERMISSION_MODULE.INVOICES);
-  const canWriteInvoices = canWritePermission(PERMISSION_MODULE.INVOICES);
+  const canWriteInvoices = canCreate(PERMISSION_MODULE.INVOICES);
+  const canReadPayments = canReadPermission(PERMISSION_MODULE.PAYMENTS);
+  const canCreatePayments = canCreate(PERMISSION_MODULE.PAYMENTS);
+  const canUpdatePayments = canUpdate(PERMISSION_MODULE.PAYMENTS);
+  const canReadRefunds = canReadPermission(PERMISSION_MODULE.REFUNDS);
+  const canUpdateRefunds = canUpdate(PERMISSION_MODULE.REFUNDS);
+  const canReadCustomers = canReadPermission(PERMISSION_MODULE.CUSTOMERS);
+  const canReadProducts = canReadPermission(PERMISSION_MODULE.PRODUCTS);
+  const canReadProductVariants = canReadPermission(PERMISSION_MODULE.PRODUCT_VARIANTS);
+  const canReadProductAttributes = canReadPermission(PERMISSION_MODULE.PRODUCT_ATTRIBUTES);
+  const canReadScheduling = canReadPermission(PERMISSION_MODULE.SCHEDULING);
+  const canReadAddresses = canReadPermission(PERMISSION_MODULE.CUSTOMER_ADDRESSES);
   const { notify } = useNotifier();
 
   const [page, setPage] = useState(1);
@@ -213,21 +208,21 @@ export const Orders = ({ onNavigateNew }) => {
   const debounced = useDebounce(search, 220);
 
   const { data, isLoading, error, reload } = useApi(
-    () => listOrders({ limit: 500 }),
-    []
+    () => listOrders({ limit: 500, view: "list", customerId: customerFilterId || undefined }),
+    [customerFilterId]
   );
 
   // Fetch reference maps so unpopulated IDs resolve cleanly to customer names, product names, variants, and time slots
   useEffect(() => {
     let active = true;
     Promise.all([
-      listCustomers({ limit: 500 }).catch(() => ({ data: [] })),
-      listMaster("products", { limit: 300 }).catch(() => ({ data: [] })),
-      listMaster("product-variants", { limit: 500 }).catch(() => ({ data: [] })),
-      listMaster("product-attributes", { limit: 500 }).catch(() => ({ data: [] })),
-      listMaster("product-attribute-values", { limit: 1000 }).catch(() => ({ data: [] })),
-      listMaster("time-slots", { limit: 200 }).catch(() => ({ data: [] })),
-      listMaster("addresses", { limit: 500 }).catch(() => ({ data: [] })),
+      canReadCustomers ? listCustomers({ limit: 500 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadProducts ? listMaster("products", { limit: 300 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadProductVariants ? listMaster("product-variants", { limit: 500 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadProductAttributes ? listMaster("product-attributes", { limit: 500 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadProductAttributes ? listMaster("product-attribute-values", { limit: 1000 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadScheduling ? listMaster("time-slots", { limit: 200 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      canReadAddresses ? listMaster("addresses", { limit: 500 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
     ]).then(([custRes, prodRes, varRes, attrRes, attrValueRes, slotRes, addrRes]) => {
       if (!active) return;
       const toMap = (arr = []) => {
@@ -250,7 +245,7 @@ export const Orders = ({ onNavigateNew }) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canReadAddresses, canReadCustomers, canReadProductAttributes, canReadProductVariants, canReadProducts, canReadScheduling]);
 
   // Normalize rows with resolved customer, multi-product items, and scheduled date/time
   const normalizedOrders = useMemo(() => {
@@ -323,17 +318,10 @@ export const Orders = ({ onNavigateNew }) => {
           : timeSlots[refId(slotRaw)] || null;
       const scheduledTime = formatSlotTimeLabel(resolvedSlot);
 
-      const status = String(
-        row.status ||
-          orderStatuses.find((statusDefinition) =>
-            statusDefinition.trackingSteps?.some((step) => step.flow === "ORDER" && step.sequence === 0),
-          )?.code ||
-          orderStatuses.find((statusDefinition) => statusDefinition.isInitial)?.code ||
-          "",
-      ).toUpperCase();
+      const status = row.workflow?.displayStatus?.code || row.workflow?.currentStatus || "";
       const isDelayed =
         scheduledDate &&
-        !isTerminalOrderStatus(status, orderStatuses) &&
+        !row.workflow?.isTerminal &&
         new Date(scheduledDate).getTime() < Date.now() - 24 * 60 * 60 * 1000;
 
       return {
@@ -345,6 +333,7 @@ export const Orders = ({ onNavigateNew }) => {
         _scheduledDate: scheduledDate,
         _scheduledTime: scheduledTime,
         _status: status,
+        _workflowGroup: row.workflow?.workflowGroup || "",
         _isDelayed: Boolean(isDelayed),
       };
     });
@@ -353,7 +342,7 @@ export const Orders = ({ onNavigateNew }) => {
   const tabCounts = useMemo(() => {
     const counts = { ALL: normalizedOrders.length };
     VIEW_TABS.slice(1).forEach((tab) => {
-      counts[tab.id] = normalizedOrders.filter((row) => tab.statuses.includes(row._status)).length;
+      counts[tab.id] = normalizedOrders.filter((row) => row._workflowGroup === tab.workflowGroup).length;
     });
     return counts;
   }, [normalizedOrders]);
@@ -375,7 +364,10 @@ export const Orders = ({ onNavigateNew }) => {
     const nowMs = Date.now();
 
     return normalizedOrders.filter((row) => {
-      if (currentTab?.statuses && !currentTab.statuses.includes(row._status)) return false;
+      if (customerFilterId && refId(row.customerId || row.customer?._id || row.customer) !== customerFilterId) {
+        return false;
+      }
+      if (currentTab?.workflowGroup && row._workflowGroup !== currentTab.workflowGroup) return false;
       if (selectedStatuses.length > 0 && !selectedStatuses.includes(row._status)) return false;
       if (
         productFilter !== "ALL" &&
@@ -415,11 +407,11 @@ export const Orders = ({ onNavigateNew }) => {
 
       return true;
     });
-  }, [normalizedOrders, activeTab, selectedStatuses, productFilter, datePreset, debounced]);
+  }, [normalizedOrders, customerFilterId, activeTab, selectedStatuses, productFilter, datePreset, debounced]);
 
   useEffect(() => {
     setPage(1);
-  }, [debounced, activeTab, selectedStatuses, datePreset, productFilter]);
+  }, [debounced, activeTab, selectedStatuses, datePreset, productFilter, customerFilterId]);
 
   const paginatedOrders = useMemo(() => {
     const start = (page - 1) * limit;
@@ -431,7 +423,8 @@ export const Orders = ({ onNavigateNew }) => {
     activeTab !== "ALL" ||
     selectedStatuses.length > 0 ||
     datePreset !== "ALL" ||
-    productFilter !== "ALL";
+    productFilter !== "ALL" ||
+    Boolean(customerFilterId);
 
   const handleResetFilters = () => {
     setSearch("");
@@ -439,6 +432,15 @@ export const Orders = ({ onNavigateNew }) => {
     setSelectedStatuses([]);
     setDatePreset("ALL");
     setProductFilter("ALL");
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("customerId");
+    setSearchParams(nextParams);
+  };
+
+  const handleRemoveCustomerFilter = () => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("customerId");
+    setSearchParams(nextParams);
   };
 
   const toggleStatusCheckbox = (code) => {
@@ -476,7 +478,11 @@ export const Orders = ({ onNavigateNew }) => {
 
   const handleCancel = async () => {
     try {
-      await cancelOrder(cancelRow._id, { cancelReason: reason });
+      await cancelOrder(cancelRow._id, {
+        cancelReason: reason,
+        status: cancelRow.workflow.allowedActions.cancelStatus,
+        expectedVersion: cancelRow.workflow.version,
+      });
       notify({ severity: "success", message: COMMON.SUCCESS });
       setCancelRow(null);
       setReason("");
@@ -532,6 +538,16 @@ export const Orders = ({ onNavigateNew }) => {
                   borderRadius: "99px",
                 }}
               />
+              {customerFilterId ? (
+                <Chip
+                  label={`Customer: ${lookups.customers[customerFilterId]?.fullName || customerFilterId}`}
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  onDelete={handleRemoveCustomerFilter}
+                  deleteIcon={<Close />}
+                />
+              ) : null}
             </Stack>
             <Typography variant="caption" color="text.secondary">
               Track order milestones, scheduled slots, multi-product items, and customer bookings
@@ -540,21 +556,7 @@ export const Orders = ({ onNavigateNew }) => {
         </Stack>
 
         <Stack direction="row" spacing={1} alignItems="center">
-          <Tooltip title="Refresh orders">
-            <IconButton
-              onClick={reload}
-              size="small"
-              sx={{
-                border: `1px solid ${theme.palette.divider}`,
-                borderRadius: "9px",
-                transition: "transform 220ms ease",
-                "&:hover": { transform: "rotate(90deg)", color: "primary.main" },
-              }}
-            >
-              <RefreshOutlined fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          {canWrite ? (
+          {canCreateOrder ? (
             <Button
               variant="contained"
               startIcon={<AddCircleOutline />}
@@ -653,22 +655,6 @@ export const Orders = ({ onNavigateNew }) => {
             );
           })}
         </Stack>
-
-        <Fade in={hasActiveFilters}>
-          <Button
-            size="small"
-            startIcon={<RestartAlt fontSize="small" />}
-            onClick={handleResetFilters}
-            sx={{
-              textTransform: "none",
-              fontWeight: 700,
-              color: "primary.main",
-              mb: 0.5,
-            }}
-          >
-            Reset filters
-          </Button>
-        </Fade>
       </Box>
 
       {/* Filter Toolbar (All Theme Colors) */}
@@ -772,35 +758,78 @@ export const Orders = ({ onNavigateNew }) => {
             : `${selectedStatuses.length} Status Selected`}
         </Button>
 
-        {/* Product Filter Trigger */}
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<TuneOutlined sx={{ fontSize: 16, color: "primary.main" }} />}
-          endIcon={
-            <KeyboardArrowDown
+        <Stack direction="row" spacing={0.75} alignItems="center" flexShrink={0}>
+          {customerFilterId ? (
+            <Button
+              size="small"
+              startIcon={<FilterAltOff fontSize="small" />}
+              onClick={handleRemoveCustomerFilter}
+              sx={{ textTransform: "none", fontWeight: 700, color: "primary.main", whiteSpace: "nowrap" }}
+            >
+              Remove Filter
+            </Button>
+          ) : null}
+          {/* Product Filter Trigger */}
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<TuneOutlined sx={{ fontSize: 16, color: "primary.main" }} />}
+            endIcon={
+              <KeyboardArrowDown
+                sx={{
+                  fontSize: 17,
+                  transform: Boolean(filterMenuAnchor) ? "rotate(180deg)" : "rotate(0deg)",
+                  transition: "transform 180ms ease",
+                }}
+              />
+            }
+            onClick={(e) => setFilterMenuAnchor(e.currentTarget)}
+            sx={{
+              borderRadius: "10px",
+              px: 1.75,
+              py: 0.85,
+              textTransform: "none",
+              fontWeight: 650,
+              fontSize: "0.82rem",
+              bgcolor: "background.paper",
+              color: productFilter !== "ALL" ? "primary.main" : "text.primary",
+              borderColor: productFilter !== "ALL" ? "primary.main" : theme.palette.divider,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {productFilter === "ALL" ? "Product Filter" : productFilter}
+          </Button>
+          <Fade in={hasActiveFilters} mountOnEnter unmountOnExit>
+            <Button
+              size="small"
+              startIcon={<FilterAltOff fontSize="small" />}
+              onClick={handleResetFilters}
               sx={{
-                fontSize: 17,
-                transform: Boolean(filterMenuAnchor) ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 180ms ease",
+                textTransform: "none",
+                fontWeight: 700,
+                color: "primary.main",
+                whiteSpace: "nowrap",
               }}
-            />
-          }
-          onClick={(e) => setFilterMenuAnchor(e.currentTarget)}
-          sx={{
-            borderRadius: "10px",
-            px: 1.75,
-            py: 0.85,
-            textTransform: "none",
-            fontWeight: 650,
-            fontSize: "0.82rem",
-            bgcolor: "background.paper",
-            color: productFilter !== "ALL" ? "primary.main" : "text.primary",
-            borderColor: productFilter !== "ALL" ? "primary.main" : theme.palette.divider,
-          }}
-        >
-          {productFilter === "ALL" ? "Product Filter" : productFilter}
-        </Button>
+            >
+              Clear filters
+            </Button>
+          </Fade>
+          <Tooltip title="Refresh orders">
+            <IconButton
+              onClick={reload}
+              size="small"
+              aria-label="Refresh orders"
+              sx={{
+                border: `1px solid ${theme.palette.divider}`,
+                borderRadius: "9px",
+                transition: "transform 220ms ease",
+                "&:hover": { transform: "rotate(90deg)", color: "primary.main" },
+              }}
+            >
+              <RefreshOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
       </Stack>
 
       {/* Date Preset Menu */}
@@ -918,14 +947,13 @@ export const Orders = ({ onNavigateNew }) => {
 
       {error ? <ErrorPanel error={error} onRetry={reload} /> : null}
       {orderStatusLoadError ? <Alert severity="error">{orderStatusLoadError}</Alert> : null}
-      {isLoading ? <Loader /> : null}
       {!isLoading && !error && filteredOrders.length === 0 ? (
         <EmptyState message={ORDERS.EMPTY} />
       ) : null}
 
       {/* Desktop Orders Table: Order ID | Customer Name | Status | Scheduled Time & Date | Product (Dropdown) | Amount | Action */}
-      {!isLoading && filteredOrders.length > 0 ? (
-        <Fade in={!isLoading} timeout={260}>
+      {isLoading || filteredOrders.length > 0 ? (
+        <Fade in timeout={0}>
           <Box>
             <Paper
               elevation={0}
@@ -938,7 +966,7 @@ export const Orders = ({ onNavigateNew }) => {
               }}
             >
               <TableContainer>
-                <Table sx={{ minWidth: 960 }}>
+                <Table sx={{ minWidth: canReadPayments ? 960 : 840 }}>
                   <TableHead>
                     <TableRow
                       sx={{
@@ -958,12 +986,20 @@ export const Orders = ({ onNavigateNew }) => {
                       <TableCell>Status</TableCell>
                       <TableCell>Scheduled Time &amp; Date</TableCell>
                       <TableCell>Product</TableCell>
-                      <TableCell align="right">Amount</TableCell>
+                      {canReadPayments ? <TableCell align="right">Amount</TableCell> : null}
                       <TableCell align="right">Action</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {paginatedOrders.map((row) => {
+                    {isLoading ? Array.from({ length: 5 }, (_, index) => (
+                      <TableRow key={`loading-${index}`}>
+                        {[0, 1, 2, 3, 4].map((cell) => (
+                          <TableCell key={cell}><Skeleton variant="text" width={`${58 + cell * 5}%`} /></TableCell>
+                        ))}
+                        {canReadPayments ? <TableCell align="right"><Skeleton variant="text" width="55%" /></TableCell> : null}
+                        <TableCell align="right"><Skeleton variant="circular" width={28} height={28} sx={{ ml: "auto" }} /></TableCell>
+                      </TableRow>
+                    )) : paginatedOrders.map((row) => {
                       const visual = getProductVisual(row._productName, theme, row._resolvedItems[0]?.imageUrl);
                       const ProductIcon = visual.Icon;
                       const customerName = row._resolvedCustomer?.fullName || "Customer";
@@ -1164,18 +1200,20 @@ export const Orders = ({ onNavigateNew }) => {
                           </TableCell>
 
                           {/* 6. Amount */}
-                          <TableCell align="right">
-                            <Typography
-                              variant="body2"
-                              sx={{
-                                fontWeight: 750,
-                                fontVariantNumeric: "tabular-nums",
-                                color: isPricePending ? "text.secondary" : "primary.dark",
-                              }}
-                            >
-                              {isPricePending ? "Pending Quote" : formatCurrency(row.totalAmount)}
-                            </Typography>
-                          </TableCell>
+                          {canReadPayments ? (
+                            <TableCell align="right">
+                              <Typography
+                                variant="body2"
+                                sx={{
+                                  fontWeight: 750,
+                                  fontVariantNumeric: "tabular-nums",
+                                  color: isPricePending ? "text.secondary" : "primary.dark",
+                                }}
+                              >
+                                {isPricePending ? "Pending Quote" : formatCurrency(row.totalAmount)}
+                              </Typography>
+                            </TableCell>
+                          ) : null}
 
                           {/* 7. Action */}
                           <TableCell align="right" onClick={(e) => e.stopPropagation()}>
@@ -1204,7 +1242,7 @@ export const Orders = ({ onNavigateNew }) => {
                                   <PrintOutlined fontSize="small" />
                                 </IconButton>
                               </Tooltip>
-                              {canWrite && !isTerminalOrderStatus(row._status, orderStatuses) ? (
+                              {canWrite && row.workflow?.allowedActions?.canCancel ? (
                                 <Tooltip title={ORDERS.CANCEL}>
                                   <IconButton
                                     size="small"
@@ -1245,7 +1283,13 @@ export const Orders = ({ onNavigateNew }) => {
 
             {/* Mobile Card List */}
             <Stack spacing={1.5} sx={{ display: { xs: "flex", md: "none" } }}>
-              {paginatedOrders.map((row) => (
+              {isLoading ? Array.from({ length: 3 }, (_, index) => (
+                <Paper key={`loading-${index}`} elevation={0} sx={{ p: 2, borderRadius: "14px", border: 1, borderColor: "divider" }}>
+                  <Skeleton variant="text" width="65%" />
+                  <Skeleton variant="text" width="42%" />
+                  <Skeleton variant="text" width="78%" />
+                </Paper>
+              )) : paginatedOrders.map((row) => (
                 <Paper
                   key={row._id}
                   elevation={0}
@@ -1263,9 +1307,9 @@ export const Orders = ({ onNavigateNew }) => {
                     <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
                       {row.orderNumber} · {row._resolvedCustomer?.fullName || "Customer"}
                     </Typography>
-                    <Typography variant="subtitle2" fontWeight={800} color="primary.main">
+                    {canReadPayments ? <Typography variant="subtitle2" fontWeight={800} color="primary.main">
                       {formatCurrency(row.totalAmount)}
-                    </Typography>
+                    </Typography> : null}
                   </Stack>
                   <OrderStatusCell order={row} orderStatuses={orderStatuses} />
                   <Stack
@@ -1388,12 +1432,14 @@ export const Orders = ({ onNavigateNew }) => {
                     </Typography>
                   </Box>
                 </Stack>
-                <Typography
-                  variant="body2"
-                  sx={{ fontWeight: 750, color: "primary.dark", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}
-                >
-                  {item.pricePending ? "Quote" : formatCurrency(item.totalAmount)}
-                </Typography>
+                {canReadPayments ? (
+                  <Typography
+                    variant="body2"
+                    sx={{ fontWeight: 750, color: "primary.dark", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}
+                  >
+                    {item.pricePending ? "Quote" : formatCurrency(item.totalAmount)}
+                  </Typography>
+                ) : null}
               </Stack>
             );
           })}
@@ -1422,6 +1468,13 @@ export const Orders = ({ onNavigateNew }) => {
         canWrite={canWrite}
         canReadInvoices={canReadInvoices}
         canWriteInvoices={canWriteInvoices}
+        canReadPayments={canReadPayments}
+        canCreatePayments={canCreatePayments}
+        canUpdatePayments={canUpdatePayments}
+        canReadRefunds={canReadRefunds}
+        canUpdateRefunds={canUpdateRefunds}
+        canReadTechnicians={canReadPermission(PERMISSION_MODULE.TECHNICIANS)}
+        canReadAddresses={canReadPermission(PERMISSION_MODULE.CUSTOMER_ADDRESSES)}
         onCancelOrder={(orderObj) => setCancelRow(orderObj)}
       />
 
@@ -1483,12 +1536,7 @@ export const Orders = ({ onNavigateNew }) => {
           </IconButton>
         </DialogTitle>
         <DialogContent dividers sx={{ p: { xs: 1, sm: 2 }, bgcolor: "grey.100" }}>
-          {slipLoading ? (
-            <Stack alignItems="center" spacing={1.5} sx={{ py: 8 }}>
-              <CircularProgress />
-              <Typography color="text.secondary">Preparing acknowledgement slip…</Typography>
-            </Stack>
-          ) : null}
+          {slipLoading ? <Skeleton variant="rounded" height={280} /> : null}
           {slipError ? <Alert severity="error">{slipError}</Alert> : null}
           {slipDetail ? (
             <Box id="acknowledgement-print-area">
@@ -1504,7 +1552,7 @@ export const Orders = ({ onNavigateNew }) => {
             onClick={() => window.print()}
             disabled={!slipDetail || slipLoading}
           >
-            Print / Download PDF
+            Download
           </Button>
         </DialogActions>
       </Dialog>

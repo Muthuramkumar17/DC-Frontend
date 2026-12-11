@@ -10,6 +10,7 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
+import Skeleton from "@mui/material/Skeleton";
 import MenuItem from "@mui/material/MenuItem";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
@@ -284,6 +285,9 @@ export const FormDialog = ({
         <FormStack>
           {fields.map((field) => {
             if (!isVisible(field, values, optionMap)) return null;
+            if (field.ref && loadingOptions) {
+              return <Skeleton key={field.name} variant="rounded" height={56} />;
+            }
             if (field.type === "switch") {
               return (
                 <FormControlLabel

@@ -3,28 +3,36 @@
  * @description Role flags from the authenticated user.
  */
 import { useAuth } from "../context/AuthContext.jsx";
-import { APP } from "../constants/Content.js";
 import { PERMISSION } from "../constants/permissions.js";
 
-/** Exposes canRead / canWrite / canDelete and technician landing. */
+const permissionFor = (permissions, module) => {
+  const modulePermission = permissions?.[module];
+  return modulePermission && typeof modulePermission === "object"
+    ? modulePermission
+    : {};
+};
+
+/** Exposes access checks backed by the authenticated user's database role. */
 export const usePermission = () => {
   const { user } = useAuth();
-  const role = user?.roleId || {};
-  const roleName = role.roleName || "";
+  const permissions = user?.roleId?.permissions || {};
   const can = (module, action) => {
-    if (action === PERMISSION.READ) return role.canView === true;
-    if (action === PERMISSION.WRITE) return role.canCreate === true || role.canUpdate === true;
-    if (action === PERMISSION.DELETE) return role.canDelete === true;
+    const modulePermission = permissionFor(permissions, module);
+    if (action === PERMISSION.READ) return modulePermission.canView === true;
+    if (action === PERMISSION.WRITE) return modulePermission.canCreate === true || modulePermission.canUpdate === true;
+    if (action === PERMISSION.CREATE) return modulePermission.canCreate === true;
+    if (action === PERMISSION.UPDATE) return modulePermission.canUpdate === true;
+    if (action === PERMISSION.DELETE) return modulePermission.canDelete === true;
     return false;
   };
   return {
     canRead: (module) => can(module, PERMISSION.READ),
     canWrite: (module) => can(module, PERMISSION.WRITE),
-    canDelete: (module) => can(module, PERMISSION.DELETE),
+    canCreate: (module) => permissionFor(permissions, module).canCreate === true,
+    canUpdate: (module) => permissionFor(permissions, module).canUpdate === true,
+    canDelete: (module) => permissionFor(permissions, module).canDelete === true,
     can,
-    isTechnician: roleName === APP.TECHNICIAN_ROLE_NAME,
-    canSeeCatalog: ![APP.TECHNICIAN_ROLE_NAME, "User"].includes(roleName),
-    roleName,
+    permissions,
   };
 };
 

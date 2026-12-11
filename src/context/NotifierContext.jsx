@@ -29,7 +29,12 @@ export const NotifierProvider = ({ children }) => {
       return;
     }
     nextToast.id = ++nextToastId.current;
-    setToastQueue((current) => [...current, nextToast]);
+    setToastQueue((current) => {
+      const duplicate = current.some(
+        (item) => item.message === nextToast.message && item.severity === nextToast.severity,
+      );
+      return duplicate ? current : [...current, nextToast];
+    });
   }, []);
 
   const handleClose = () => setToastQueue((current) => current.slice(1));

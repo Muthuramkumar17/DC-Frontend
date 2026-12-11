@@ -32,13 +32,12 @@ import Divider from "@mui/material/Divider";
 import DashboardOutlined from "@mui/icons-material/DashboardOutlined";
 import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import EventNoteOutlined from "@mui/icons-material/EventNoteOutlined";
-import PersonOutlineOutlined from "@mui/icons-material/PersonOutlineOutlined";
-import TuneOutlined from "@mui/icons-material/TuneOutlined";
 import BottomNavigation from "@mui/material/BottomNavigation";
 import BottomNavigationAction from "@mui/material/BottomNavigationAction";
-import jollyLogo from "../../assets/logo/Jollydark.png";
+const jollyDarkLogo = "/Jollydark.png";
+const jollyLightLogo = "/Jollylight.png";
 import { APP, COMMON } from "../../constants/Content.js";
-import { USER_ROLE } from "../../constants/permissions.js";
+import { PERMISSION, PERMISSION_MODULE } from "../../constants/permissions.js";
 import { ROUTES } from "../../constants/routes.js";
 import { NAVIGATION } from "../../constants/navigation.js";
 import { resolveIcon } from "../../constants/iconMap.js";
@@ -55,50 +54,24 @@ import {
   Content,
 } from "../../theme/styles/layout.styles.js";
 
-const itemModule = (item) => item.module || ({
-  dashboard: "DASHBOARD",
-  customers: "CUSTOMERS",
-  orders: "ORDERS",
-  "orders-list": "ORDERS",
-  "order-new": "ORDERS",
-  "order-settings": "ORDERS",
-  subscriptions: "SUBSCRIPTIONS",
-  visits: "VISITS",
-  "booking-calendar": "CALENDAR",
-  "order-calendar": "ORDERS",
-  "technician-calendar": "TECHNICIANS",
-  "my-visits": "VISITS",
-  technicians: "TECHNICIANS",
-  users: "USERS",
-  "role-permissions": "ROLES",
-  audit: "AUDIT_LOGS",
-  invoices: "INVOICES",
-  reports: "DASHBOARD",
-  account: "CUSTOMERS",
-}[item.id] || "MASTERS");
-
-/** Filters nav items by read permission and technician-only flags. */
-const visibleNavigation = (canRead, isTechnician, canSeeCatalog, roleName) =>
+/** Filters navigation using the role permissions supplied by the backend. */
+const visibleNavigation = (can) =>
   NAVIGATION
-    .filter((group) => {
-      if (group.allowedRoles && !group.allowedRoles.includes(roleName)) return false;
-      return true;
-    })
     .map((group) => ({
       ...group,
       items: group.items
-        .map((item) => ({
-          ...item,
-          children: item.children?.filter((child) => {
-            if (roleName === USER_ROLE.TELECALLER && child.id === "order-settings") return false;
-            return canRead(itemModule(child));
-          }),
-        }))
+        .map((item) => item.children
+          ? {
+              ...item,
+              children: item.children.filter((child) =>
+                !child.hidden && can(child.module, child.action || PERMISSION.READ),
+              ),
+            }
+          : item)
         .filter((item) => {
-          if (roleName === USER_ROLE.TELECALLER && ["users", "role-permissions", "audit", "technicians"].includes(item.id)) return false;
-          if (group.group === "CATALOG & CONFIGURATION" && roleName !== USER_ROLE.ADMIN) return false;
-          if (!canRead(itemModule(item))) return false;
-          return !item.children || item.children.length > 0;
+          if (item.hidden) return false;
+          if (item.children) return item.children.length > 0;
+          return can(item.module, item.action || PERMISSION.READ);
         }),
     }))
     .filter((group) => group.items.length);
@@ -118,8 +91,8 @@ const SideNav = ({
   toggleMode,
 }) => {
   const navigate = useNavigate();
-  const { canRead, isTechnician, canSeeCatalog } = usePermission();
-  const groups = useMemo(() => visibleNavigation(canRead, isTechnician, canSeeCatalog, roleName), [canRead, isTechnician, canSeeCatalog, roleName]);
+  const { can } = usePermission();
+  const groups = useMemo(() => visibleNavigation(can), [can]);
   const [expandedGroups, setExpandedGroups] = useState({});
   const navigationListRef = useRef(null);
 
@@ -140,30 +113,7 @@ const SideNav = ({
 
   const renderItem = (item) => {
     const children = item.children || [];
-    let itemPath = item.path;
-    if (item.id === "booking-calendar") {
-      itemPath = ({
-        [USER_ROLE.ADMIN]: ROUTES.ADMIN_CALENDAR,
-        [USER_ROLE.TELECALLER]: ROUTES.STAFF_CALENDAR,
-        [USER_ROLE.TECHNICIAN]: ROUTES.TECHNICIAN_CALENDAR,
-      }[roleName] || item.path);
-    } else if (roleName === USER_ROLE.ADMIN) {
-      if (item.id === "dashboard") itemPath = ROUTES.ADMIN_DASHBOARD;
-      else if (item.id === "customers") itemPath = ROUTES.ADMIN_CUSTOMERS;
-      else if (item.id === "technicians") itemPath = ROUTES.ADMIN_TECHNICIANS;
-      else if (item.id === "users") itemPath = ROUTES.ADMIN_USERS;
-      else if (item.id === "role-permissions") itemPath = ROUTES.ADMIN_ROLES;
-      else if (item.id === "audit") itemPath = ROUTES.ADMIN_AUDIT;
-      else if (item.id === "orders-list") itemPath = ROUTES.ADMIN_ORDERS;
-      else if (item.id === "order-new") itemPath = ROUTES.ADMIN_ORDER_NEW;
-      else if (item.id === "order-calendar") itemPath = ROUTES.ADMIN_ORDER_CALENDAR;
-      else if (item.id === "order-settings") itemPath = ROUTES.ADMIN_ORDER_SETTINGS;
-    } else if (roleName === USER_ROLE.TELECALLER) {
-      if (item.id === "orders-list") itemPath = ROUTES.STAFF_ORDERS;
-      else if (item.id === "order-new") itemPath = ROUTES.STAFF_ORDER_NEW;
-      else if (item.id === "order-calendar") itemPath = ROUTES.STAFF_ORDER_CALENDAR;
-      else if (item.id === "order-settings") itemPath = ROUTES.STAFF_ORDER_SETTINGS;
-    }
+    const itemPath = item.path;
     const active = Boolean(
       itemPath &&
         (path === itemPath || (
@@ -198,6 +148,9 @@ const SideNav = ({
                 if (item.id === "account") {
                   onAccount(event);
                 } else {
+                  if (!isMobile && isCollapsed && ["taxes", "order-calendar"].includes(item.id)) {
+                    onToggle();
+                  }
                   navigate(itemPath);
                 }
                 if (isMobile) onClose();
@@ -242,26 +195,42 @@ const SideNav = ({
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {/* Brand Header */}
       <BrandRow
-        sx={
-          isCollapsed && !isMobile
-            ? { minHeight: 64, px: 1, justifyContent: "center" }
-            : { minHeight: 64, px: 2 }
-        }
+        sx={{
+          ...(isCollapsed && !isMobile
+            ? {
+                minHeight: 86,
+                px: 1,
+                py: 1,
+                gap: 0.5,
+                flexDirection: "column",
+                justifyContent: "center",
+                position: "relative",
+              }
+            : {
+                minHeight: 80,
+                px: 2,
+                py: 1.5,
+                justifyContent: "center",
+                position: "relative",
+              }),
+          transition: "min-height 220ms ease, padding 220ms ease",
+        }}
       >
-        {!isCollapsed || isMobile ? (
-          <Box
-            component="img"
-            src={jollyLogo}
-            alt="Jolly Home Needs"
-            sx={{
-              width: 155,
-              height: 48,
-              objectFit: "contain",
-              objectPosition: "left center",
-              filter: (t) => (t.palette.mode === "dark" ? "brightness(0) invert(1)" : "none"),
-            }}
-          />
-        ) : null}
+        <Box
+          component="img"
+          src={isDark ? jollyDarkLogo : jollyLightLogo}
+          alt="Jolly Home Needs"
+          sx={{
+            width: isCollapsed && !isMobile ? 46 : 184,
+            height: isCollapsed && !isMobile ? 32 : 52,
+            maxWidth: isCollapsed && !isMobile ? "100%" : "calc(100% - 56px)",
+            objectFit: "contain",
+            objectPosition: "center",
+            ...(isCollapsed && !isMobile
+              ? { position: "static", transform: "none", flexShrink: 0 }
+              : { position: "absolute", left: "50%", transform: "translateX(-50%)" }),
+          }}
+        />
         {!isMobile ? (
           <IconButton
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -271,7 +240,9 @@ const SideNav = ({
             sx={{
               color: "text.secondary",
               ml: isCollapsed ? 0 : "auto",
+              zIndex: 1,
               borderRadius: "8px",
+              ...(isCollapsed ? { p: 0.4, flexShrink: 0 } : {}),
               "&:hover": { bgcolor: "action.hover" },
             }}
           >
@@ -284,7 +255,7 @@ const SideNav = ({
             onClick={onClose}
             disableRipple
             size="small"
-            sx={{ color: "text.secondary", ml: "auto" }}
+            sx={{ color: "text.secondary", ml: "auto", zIndex: 1 }}
           >
             <Close fontSize="small" />
           </IconButton>
@@ -310,6 +281,26 @@ const SideNav = ({
           bgcolor: (t) => alpha(t.palette.background.paper, 0.5),
         }}
       >
+        {isCollapsed && !isMobile ? (
+          <Tooltip title={isDark ? "Switch to light mode" : "Switch to dark mode"} placement="right">
+            <IconButton
+              size="small"
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={toggleMode}
+              sx={{
+                display: "flex",
+                mx: "auto",
+                mb: 1,
+                color: "text.secondary",
+                borderRadius: "8px",
+                p: 0.75,
+                "&:hover": { bgcolor: "action.hover", color: "text.primary" },
+              }}
+            >
+              {isDark ? <LightModeOutlined fontSize="small" /> : <DarkModeOutlined fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        ) : null}
         <Stack
           direction="row"
           alignItems="center"
@@ -347,13 +338,13 @@ const SideNav = ({
                 flexShrink: 0,
               }}
             >
-              {(user?.fullName || user?.email || "U").slice(0, 2).toUpperCase()}
+              {(user?.name || user?.fullName || user?.email || "U").slice(0, 2).toUpperCase()}
             </Avatar>
 
             {!isCollapsed && (
               <Box sx={{ minWidth: 0, flex: 1, textAlign: "left" }}>
                 <Typography variant="body2" fontWeight={700} noWrap sx={{ lineHeight: 1.2 }}>
-                  {user?.fullName || "Admin"}
+                  {user?.name || user?.fullName || user?.email || "User"}
                 </Typography>
                 <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
                   <Box
@@ -422,15 +413,15 @@ export const AppLayout = ({ children }) => {
   const [anchor, setAnchor] = useState(null);
   const { user, logout } = useAuth();
   const { isDark, toggleMode } = useThemeMode();
+  const { canRead } = usePermission();
   const roleName = user?.roleId?.roleName;
-  const isTechnician = roleName === USER_ROLE.TECHNICIAN;
+  const isTechnician = Boolean(user?.technicianId);
   const technicianNavigation = [
-    { label: "Today", path: "/technician/today", Icon: DashboardOutlined },
-    { label: "Calendar", path: "/technician/calendar", Icon: CalendarMonthOutlined },
-    { label: "Availability", path: "/technician/availability", Icon: TuneOutlined },
-    { label: "History", path: "/technician/history", Icon: EventNoteOutlined },
-    { label: "Profile", path: "/technician/profile", Icon: PersonOutlineOutlined },
-  ];
+    { label: "Today", path: ROUTES.DASHBOARD, module: PERMISSION_MODULE.DASHBOARD, Icon: DashboardOutlined },
+    { label: "Orders", path: ROUTES.ORDERS, module: PERMISSION_MODULE.ORDERS, Icon: EventNoteOutlined },
+    { label: "Visits", path: ROUTES.VISITS, module: PERMISSION_MODULE.VISITS, Icon: EventNoteOutlined, hidden: true },
+    { label: "Calendar", path: ROUTES.BOOKING_CALENDAR, module: PERMISSION_MODULE.CALENDAR, Icon: CalendarMonthOutlined, hidden: true },
+  ].filter((item) => !item.hidden && canRead(item.module));
   const location = useLocation();
 
   return (
@@ -495,7 +486,7 @@ export const AppLayout = ({ children }) => {
           anchorOrigin={{ horizontal: "left", vertical: "top" }}
         >
           <Box sx={{ px: 2, py: 1.25, minWidth: 220 }}>
-            <Typography variant="body2" fontWeight={700}>{user?.fullName || "User"}</Typography>
+            <Typography variant="body2" fontWeight={700}>{user?.name || user?.fullName || user?.email || "User"}</Typography>
             <Typography variant="caption" color="text.secondary">{user?.email}</Typography>
           </Box>
           <Divider sx={{ my: 0.5 }} />
@@ -514,7 +505,7 @@ export const AppLayout = ({ children }) => {
           {children || <Outlet />}
         </Content>
 
-        {isTechnician ? (
+        {isTechnician && technicianNavigation.length ? (
           <BottomNavigation
             showLabels
             value={technicianNavigation.findIndex((item) => location.pathname === item.path)}

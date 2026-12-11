@@ -6,6 +6,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import MenuItem from "@mui/material/MenuItem";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { getCatalogOptions, listMaster, listProductPricing } from "../../services/api.js";
@@ -145,7 +146,7 @@ const ProductPricingDialog = ({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {error ? <Alert severity="error">{error}</Alert> : null}
-          <TextField
+          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
             select
             required
             label="Product"
@@ -159,9 +160,9 @@ const ProductPricingDialog = ({
                 {product.productName}
               </MenuItem>
             ))}
-          </TextField>
+          </TextField>}
 
-          {attributes.map((attribute) => (
+          {loading ? [0, 1].map((index) => <Skeleton key={`attribute-loading-${index}`} variant="rounded" height={56} />) : attributes.map((attribute) => (
             <TextField
               key={idOf(attribute)}
               select
@@ -201,7 +202,7 @@ const ProductPricingDialog = ({
             </Alert>
           ) : null}
 
-          <TextField
+          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
             select
             label="Tax"
             value={taxId}
@@ -214,9 +215,9 @@ const ProductPricingDialog = ({
                 {`${tax.state || ""}${tax.city ? `, ${tax.city}` : ""} · CGST ${Number(tax.cgstRate || 0)}% + SGST ${Number(tax.sgstRate || 0)}%`}
               </MenuItem>
             ))}
-          </TextField>
+          </TextField>}
 
-          <TextField
+          {loading ? <Skeleton variant="rounded" height={56} /> : <TextField
             required
             type="number"
             label="Price"
@@ -224,7 +225,7 @@ const ProductPricingDialog = ({
             onChange={(event) => setPrice(event.target.value)}
             inputProps={{ min: 0, step: "0.01" }}
             disabled={loading || saving}
-          />
+          />}
         </Stack>
       </DialogContent>
       <DialogActions>

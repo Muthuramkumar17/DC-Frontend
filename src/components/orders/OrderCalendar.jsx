@@ -6,7 +6,7 @@
  *   - 3/4 Right: Interactive Time-Grid Scheduler (Hour rows 7 AM - 6 PM, technician cards, conflicts, buffer windows)
  */
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
@@ -14,9 +14,11 @@ import Stack from "@mui/material/Stack";
 import IconButton from "@mui/material/IconButton";
 import Chip from "@mui/material/Chip";
 import TextField from "@mui/material/TextField";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Divider from "@mui/material/Divider";
 import Tooltip from "@mui/material/Tooltip";
+import { useTheme } from "@mui/material/styles";
 
 // Icons
 import ChevronLeft from "@mui/icons-material/ChevronLeft";
@@ -30,27 +32,57 @@ import TimerOutlined from "@mui/icons-material/TimerOutlined";
 import EngineeringOutlined from "@mui/icons-material/EngineeringOutlined";
 import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import HourglassEmpty from "@mui/icons-material/HourglassEmpty";
+import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
+import TuneOutlined from "@mui/icons-material/TuneOutlined";
+import FilterAltOff from "@mui/icons-material/FilterAltOff";
+import SearchOutlined from "@mui/icons-material/SearchOutlined";
+import RefreshOutlined from "@mui/icons-material/RefreshOutlined";
+import ExpandMore from "@mui/icons-material/ExpandMore";
+import ExpandLess from "@mui/icons-material/ExpandLess";
+import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 
-import { listVisits, listTechnicians, listMaster } from "../../services/api.js";
+import { listVisits, listTechnicians, listMaster, listOrderStatuses } from "../../services/api.js";
 import { useNotifier } from "../../context/NotifierContext.jsx";
-import { useAuth } from "../../context/AuthContext.jsx";
+import { usePermission } from "../../hooks/usePermission.js";
 import { ROUTES } from "../../constants/routes.js";
-import { USER_ROLE } from "../../constants/permissions.js";
-import { humanize, todayIstDate } from "../../utils/format.js";
+import { PERMISSION_MODULE } from "../../constants/permissions.js";
+import { humanize, idOf, todayIstDate } from "../../utils/format.js";
 import OrderDetailsDrawer from "./OrderDetailsDrawer.jsx";
+import { printInstallationTaskList } from "./installationSchedulePrint.js";
 
 const BRAND_COLOR = "#0E8A7E";
 const BRAND_DARK = "#0A6B62";
 const HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
 const pad2 = (val) => String(val).padStart(2, "0");
+const getItemProductId = (item) => {
+  const product = item?.productId ?? item?.product;
+  const productId = typeof product === "object" ? product?._id ?? product?.id : product;
+  return productId == null ? "" : String(productId);
+};
 
-const STATUS_CONFIG = {
-  PENDING: { bg: "#f8fafc", color: "#475569", border: "#cbd5e1", label: "Pending" },
-  ASSIGNED: { bg: "rgba(14,138,126, 0.08)", color: "#0A6B62", border: "#0E8A7E", label: "Assigned" },
-  IN_PROGRESS: { bg: "#fff7ed", color: "#c2410c", border: "#fdba74", label: "In Progress" },
-  COMPLETED: { bg: "#f0fdf4", color: "#15803d", border: "#86efac", label: "Completed" },
-  CANCELLED: { bg: "#fef2f2", color: "#b91c1c", border: "#fca5a5", label: "Cancelled" },
+const STATUS_TONES = {
+  neutral: { bg: "#f8fafc", color: "#475569", border: "#cbd5e1" },
+  assigned: { bg: "rgba(14,138,126, 0.08)", color: "#0A6B62", border: "#0E8A7E" },
+  inProgress: { bg: "#fff7ed", color: "#c2410c", border: "#fdba74" },
+  completed: { bg: "#f0fdf4", color: "#15803d", border: "#86efac" },
+  cancelled: { bg: "#fef2f2", color: "#b91c1c", border: "#fca5a5" },
+  siteVisit: { bg: "#E8F0FE", color: "#1D4ED8", border: "#BFD3FB" },
+  quote: { bg: "#F3EAFE", color: "#6D28D9", border: "#DCC8FA" },
+};
+
+const getStatusConfig = (theme, workflow) => {
+  const definition = workflow?.displayStatus || workflow;
+  const config = STATUS_TONES[definition?.tone] || STATUS_TONES.neutral;
+  if (theme.palette.mode !== "dark") return { ...config, label: definition?.label || "" };
+
+  return {
+    ...config,
+    bg: theme.palette.tint.primary,
+    color: theme.palette.primary.light,
+    border: theme.palette.primary.main,
+    label: definition?.label || "",
+  };
 };
 
 /** Formats ISO string into 12-hour IST time like "09:30 AM" */
@@ -72,12 +104,46 @@ const toIstDateString = (d) => {
   return date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 };
 
+const getVisitAddress = (visit) => visit?.address || visit?.order?.address || visit?.order?.addressId || {};
+const getVisitArea = (visit) => {
+  const address = getVisitAddress(visit);
+  const area = [
+    visit?.customer?.area,
+    visit?.customer?.locality,
+    visit?.customer?.address?.area,
+    address?.area,
+    address?.locality,
+    address?.city,
+  ].find((value) => typeof value === "string" && value.trim());
+  return area ? area.trim() : "Unspecified area";
+};
+const getVisitStatusCodes = (visit) =>
+  [
+    visit?.order?.status,
+    visit?.status,
+    visit?.workflow?.currentStatus,
+    visit?.installationStatus,
+    visit?.installationScheduleStatus,
+  ]
+    .map((status) =>
+      String(typeof status === "object" ? status?.code || status?.status || "" : status || "")
+        .trim()
+        .toUpperCase(),
+    )
+    .filter(Boolean);
+
 export const OrderCalendar = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const theme = useTheme();
   const { notify } = useNotifier();
-  const { user } = useAuth();
-  const isAdmin = user?.roleId?.roleName === USER_ROLE.ADMIN;
-  const newOrderRoute = isAdmin ? ROUTES.ADMIN_ORDER_NEW : ROUTES.ORDER_NEW;
+  const { canRead, canCreate, canUpdate } = usePermission();
+  const canCreateOrder = canCreate(PERMISSION_MODULE.ORDERS);
+  const canViewTechnicians = canRead(PERMISSION_MODULE.TECHNICIANS);
+  const canViewProducts = canRead(PERMISSION_MODULE.PRODUCTS);
+  const canReadPayments = canRead(PERMISSION_MODULE.PAYMENTS);
+  const canReadAddresses = canRead(PERMISSION_MODULE.CUSTOMER_ADDRESSES);
+  const newOrderRoute = ROUTES.ORDER_NEW;
 
   // View state: "WEEK" or "DAY"
   const [calendarView, setCalendarView] = useState("WEEK");
@@ -94,17 +160,39 @@ export const OrderCalendar = () => {
   const [visits, setVisits] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [products, setProducts] = useState([]);
+  const [orderStatuses, setOrderStatuses] = useState([]);
   const [loading, setLoading] = useState(false);
   const productsById = useMemo(
     () => Object.fromEntries(products.map((product) => [String(product._id), product])),
+    [products],
+  );
+  const techniciansById = useMemo(
+    () => new Map(technicians.map((technician) => [idOf(technician), technician])),
+    [technicians],
+  );
+  const productOptions = useMemo(
+    () =>
+      products
+        .filter((product) => product?._id)
+        .slice()
+        .sort((a, b) =>
+          String(a.productName || a.name || "").localeCompare(String(b.productName || b.name || "")),
+        ),
     [products],
   );
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [techFilter, setTechFilter] = useState("ALL");
+  const [productFilter, setProductFilter] = useState("ALL");
+  const [productMenuAnchor, setProductMenuAnchor] = useState(null);
   const [search, setSearch] = useState("");
   const [selectedVisit, setSelectedVisit] = useState(null);
+  const [expandedLocations, setExpandedLocations] = useState({});
+  const [installationReportGenerating, setInstallationReportGenerating] = useState(false);
+  const [installationReportDate, setInstallationReportDate] = useState(todayIstDate());
+  const [installationReportTechnician, setInstallationReportTechnician] = useState("ALL");
+  const selectedProduct = productOptions.find((product) => String(product._id) === productFilter);
 
   const year = currentMonthDate.getFullYear();
   const month = currentMonthDate.getMonth();
@@ -113,14 +201,16 @@ export const OrderCalendar = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [visitRes, techRes, prodRes] = await Promise.all([
+      const [visitRes, techRes, prodRes, statusRes] = await Promise.all([
         listVisits({ limit: 400 }),
-        listTechnicians({ limit: 100 }),
-        listMaster("products", { limit: 100 }).catch(() => ({ data: [] })),
+        canViewTechnicians ? listTechnicians({ limit: 100 }) : Promise.resolve({ data: [] }),
+        canViewProducts ? listMaster("products", { limit: 100 }) : Promise.resolve({ data: [] }),
+        listOrderStatuses(),
       ]);
       setVisits(visitRes.items || visitRes.data || []);
       setTechnicians(techRes.data || techRes.items || []);
       setProducts(prodRes.data || []);
+      setOrderStatuses(statusRes.data || statusRes.items || []);
     } catch (e) {
       notify(e?.message || "Failed to load calendar appointments.", "error");
     } finally {
@@ -135,7 +225,13 @@ export const OrderCalendar = () => {
   // Filtered visits
   const filteredVisits = useMemo(() => {
     return visits.filter((v) => {
-      if (statusFilter !== "ALL" && String(v.status || "").toUpperCase() !== statusFilter) return false;
+      if (statusFilter !== "ALL" && v.workflow?.currentStatus !== statusFilter) return false;
+      if (
+        productFilter !== "ALL" &&
+        !(v.order?.items || []).some((item) => getItemProductId(item) === productFilter)
+      ) {
+        return false;
+      }
       if (techFilter !== "ALL") {
         const techId = v.technician?._id || v.technician;
         if (techFilter === "UNASSIGNED" && techId) return false;
@@ -149,7 +245,157 @@ export const OrderCalendar = () => {
       }
       return true;
     });
-  }, [visits, statusFilter, techFilter, search]);
+  }, [visits, statusFilter, techFilter, productFilter, search]);
+
+  const locationGroups = useMemo(() => {
+    const groups = new Map();
+    filteredVisits.forEach((visit) => {
+      const area = getVisitArea(visit);
+      const key = area.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { key, type: "Area", label: area, visits: [] });
+      groups.get(key).visits.push(visit);
+    });
+    return Array.from(groups.values()).sort((a, b) => b.visits.length - a.visits.length || a.label.localeCompare(b.label));
+  }, [filteredVisits]);
+
+  const completedStatusCodes = useMemo(
+    () =>
+      new Set(
+        orderStatuses
+          .filter(
+            (status) =>
+              String(status.workflowGroup || "").toUpperCase() === "COMPLETED" ||
+              String(status.code || "").toUpperCase() === "COMPLETED",
+          )
+          .map((status) => String(status.code || "").toUpperCase())
+          .filter(Boolean),
+      ),
+    [orderStatuses],
+  );
+  const cancelledStatusCodes = useMemo(
+    () =>
+      new Set([
+        "CANCELLED",
+        "CANCELED",
+        ...orderStatuses
+          .filter((status) => status.isCancellation)
+          .map((status) => String(status.code || "").toUpperCase()),
+      ]),
+    [orderStatuses],
+  );
+  const installationTaskRows = useMemo(() => {
+    const selectedTechnician =
+      installationReportTechnician === "ALL"
+        ? null
+        : techniciansById.get(installationReportTechnician);
+    const selectedTechnicianName = String(
+      selectedTechnician?.name || selectedTechnician?.technicianName || "",
+    )
+      .trim()
+      .toLowerCase();
+
+    return visits
+      .filter((visit) => {
+        const statusCodes = getVisitStatusCodes(visit);
+        const assignedTechnician = visit.installationTechnician;
+        const resolvedTechnician =
+          techniciansById.get(idOf(assignedTechnician)) ||
+          (typeof assignedTechnician === "object" ? assignedTechnician : null);
+        const assignedTechnicianName = String(
+          resolvedTechnician?.name || resolvedTechnician?.technicianName || "",
+        )
+          .trim()
+          .toLowerCase();
+
+        return (
+          visit.installationScheduledDate === installationReportDate &&
+          Boolean(idOf(visit.installationTechnician)) &&
+          !statusCodes.some((code) => cancelledStatusCodes.has(code)) &&
+          (installationReportTechnician === "ALL" ||
+            idOf(visit.installationTechnician) === installationReportTechnician ||
+            (selectedTechnicianName && assignedTechnicianName === selectedTechnicianName))
+        );
+      })
+      .map((visit) => {
+        const address = getVisitAddress(visit);
+        const assignedTechnician = visit.installationTechnician;
+        const technician =
+          techniciansById.get(idOf(assignedTechnician)) ||
+          (typeof assignedTechnician === "object" ? assignedTechnician : null);
+        const addressText =
+          typeof address === "string"
+            ? address
+            : [
+                address.doorNo,
+                address.apartmentName,
+                address.buildingName,
+                address.landmark,
+                address.line1,
+                address.line2,
+                address.street,
+                address.area || address.locality,
+                address.city,
+                address.state,
+                address.pincode,
+              ]
+                .filter(Boolean)
+                .join(", ");
+        const product = Array.from(
+          new Set(
+            (visit.installationItems || visit.order?.items || [])
+              .map((item) => {
+                const productRef = item.productId || item.product;
+                const productData =
+                  productRef && typeof productRef === "object"
+                    ? productRef
+                    : productsById[idOf(productRef)];
+                return (
+                  item.description ||
+                  item.title ||
+                  item.productName ||
+                  productData?.productName ||
+                  productData?.name ||
+                  item.serviceName
+                );
+              })
+              .filter(Boolean),
+          ),
+        ).join(", ");
+        const statusCodes = getVisitStatusCodes(visit);
+        const sortAt = visit.installationScheduledStart
+          ? Date.parse(visit.installationScheduledStart)
+          : Number.POSITIVE_INFINITY;
+
+        return {
+          key: visit._id,
+          sortAt: Number.isNaN(sortAt) ? Number.POSITIVE_INFINITY : sortAt,
+          time: visit.installationTimeSlot || "Time not specified",
+          address: addressText || "—",
+          phone:
+            visit.customer?.mobile ||
+            visit.customer?.phoneNumber ||
+            visit.customer?.phone ||
+            "—",
+          product: product || "—",
+          technicianName:
+            technician?.name || technician?.technicianName || technician?.fullName || "—",
+          done:
+            statusCodes.some(
+              (code) => code === "COMPLETED" || completedStatusCodes.has(code),
+            ) ||
+            String(visit.workflow?.workflowGroup || "").toUpperCase() === "COMPLETED",
+        };
+      })
+      .sort((a, b) => a.sortAt - b.sortAt);
+  }, [
+    visits,
+    installationReportDate,
+    installationReportTechnician,
+    productsById,
+    techniciansById,
+    completedStatusCodes,
+    cancelledStatusCodes,
+  ]);
 
   // Compute start of week (Sunday or Monday)
   const currentWeekDays = useMemo(() => {
@@ -206,6 +452,48 @@ export const OrderCalendar = () => {
     month: "long",
     year: "numeric",
   });
+
+  useEffect(() => {
+    const focusDate = location.state?.focusDate;
+    if (!focusDate) return;
+    const focusDateString = String(focusDate).slice(0, 10);
+    setSelectedDateStr(focusDateString);
+    const focusedDate = new Date(`${focusDateString}T00:00:00`);
+    if (!Number.isNaN(focusedDate.getTime())) {
+      setCurrentMonthDate(new Date(focusedDate.getFullYear(), focusedDate.getMonth(), 1));
+    }
+  }, [location.state?.focusDate]);
+
+  const handleEmptySlotDoubleClick = (dateStr, hour) => {
+    const selectedTime = `${pad2(hour)}:00`;
+    navigate(newOrderRoute, {
+      state: {
+        prefillSchedule: {
+          serviceDate: dateStr,
+          serviceTime: selectedTime,
+        },
+      },
+    });
+  };
+
+  const handleGenerateInstallationTaskList = async () => {
+    if (!installationTaskRows.length) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      notify("The print window was blocked. Allow pop-ups and try again.", "error");
+      return;
+    }
+
+    setInstallationReportGenerating(true);
+    try {
+      await printInstallationTaskList({ rows: installationTaskRows, printWindow });
+    } catch (error) {
+      if (!printWindow.closed) printWindow.close();
+      notify(error?.message || "Failed to download the installation task list.", "error");
+    } finally {
+      setInstallationReportGenerating(false);
+    }
+  };
 
   const handlePrevWeek = () => {
     const d = new Date(selectedDateStr);
@@ -325,16 +613,115 @@ export const OrderCalendar = () => {
             </IconButton>
           </Stack>
 
-          <Button
+          {canCreateOrder ? <Button
             variant="contained"
             startIcon={<AddCircleOutline />}
             onClick={() => navigate(newOrderRoute, { state: { serviceDate: selectedDateStr } })}
             sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700, px: 2 }}
           >
             Schedule Order
-          </Button>
+          </Button> : null}
         </Stack>
       </Box>
+
+      <Stack
+        direction="row"
+        spacing={1.25}
+        flexWrap="wrap"
+        alignItems="center"
+        useFlexGap
+        sx={{ mb: 2.5 }}
+      >
+        <TextField
+          size="small"
+          placeholder="Search order or customer..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          InputProps={{ startAdornment: <SearchOutlined sx={{ mr: 1, color: "text.secondary", fontSize: 19 }} /> }}
+          sx={{
+            flex: "1 1 200px",
+            maxWidth: { sm: 320 },
+            mr: 1.5,
+            "& .MuiOutlinedInput-root": { borderRadius: "10px", bgcolor: "background.paper", fontSize: "0.85rem" },
+          }}
+        />
+        
+        <TextField
+          select
+          size="small"
+          label="Status"
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          sx={{ width: 170, "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+        >
+          <MenuItem value="ALL">All Statuses</MenuItem>
+          {orderStatuses.filter((status) => status.trackingSteps?.length).map((status) => (
+            <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>
+          ))}
+        </TextField>
+        {canViewTechnicians ? (
+          <TextField
+            select
+            size="small"
+            label="Technician"
+            value={techFilter}
+            onChange={(event) => setTechFilter(event.target.value)}
+            sx={{ width: 190, "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+          >
+            <MenuItem value="ALL">All Technicians</MenuItem>
+            <MenuItem value="UNASSIGNED">Unassigned Only</MenuItem>
+            {technicians.map((technician) => (
+              <MenuItem key={technician._id} value={technician._id}>{technician.name}</MenuItem>
+            ))}
+          </TextField>
+        ) : null}
+        {canViewProducts ? (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<TuneOutlined sx={{ fontSize: 16, color: "primary.main" }} />}
+            onClick={(event) => setProductMenuAnchor(event.currentTarget)}
+            sx={{
+              borderRadius: "10px",
+              px: 1.75,
+              py: 0.85,
+              textTransform: "none",
+              fontWeight: 650,
+              bgcolor: "background.paper",
+              color: productFilter !== "ALL" ? "primary.main" : "text.primary",
+              borderColor: productFilter !== "ALL" ? "primary.main" : theme.palette.divider,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {productFilter === "ALL" ? "Product Filter" : selectedProduct?.productName || selectedProduct?.name || "Product Filter"}
+          </Button>
+        ) : null}
+        {(search || statusFilter !== "ALL" || techFilter !== "ALL" || productFilter !== "ALL") ? (
+          <Button
+            size="small"
+            startIcon={<FilterAltOff fontSize="small" />}
+            onClick={() => { setSearch(""); setStatusFilter("ALL"); setTechFilter("ALL"); setProductFilter("ALL"); }}
+            sx={{ textTransform: "none", fontWeight: 700, color: "primary.main", whiteSpace: "nowrap" }}
+          >
+            Clear filters
+          </Button>
+        ) : null}
+        <Tooltip title="Refresh calendar">
+          <IconButton
+            onClick={loadData}
+            size="small"
+            aria-label="Refresh calendar"
+            sx={{
+              border: `1px solid ${theme.palette.divider}`,
+              borderRadius: "9px",
+              transition: "transform 220ms ease",
+              "&:hover": { transform: "rotate(90deg)", color: "primary.main" },
+            }}
+          >
+            <RefreshOutlined fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
 
       {/* ============================================================== */}
       {/* MAIN TWO-COLUMN SPLIT: 1/4 Left Sidebar & 3/4 Main Calendar     */}
@@ -434,6 +821,7 @@ export const OrderCalendar = () => {
             </Box>
           </Box>
 
+          {false && (<>
           {/* Schedule Summary & Quick Filter */}
           <Box
             sx={{
@@ -466,11 +854,9 @@ export const OrderCalendar = () => {
                 sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
               >
                 <MenuItem value="ALL">All Statuses</MenuItem>
-                <MenuItem value="PENDING">Pending</MenuItem>
-                <MenuItem value="ASSIGNED">Assigned</MenuItem>
-                <MenuItem value="IN_PROGRESS">In Progress</MenuItem>
-                <MenuItem value="COMPLETED">Completed</MenuItem>
-                <MenuItem value="CANCELLED">Cancelled</MenuItem>
+                {orderStatuses.filter((status) => status.trackingSteps?.length).map((status) => (
+                  <MenuItem key={status.code} value={status.code}>{status.label}</MenuItem>
+                ))}
               </TextField>
 
               <TextField
@@ -497,35 +883,197 @@ export const OrderCalendar = () => {
               Status Legend
             </Typography>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-                <Chip
-                  key={key}
-                  label={cfg.label}
-                  size="small"
-                  sx={{
-                    bgcolor: cfg.bg,
-                    color: cfg.color,
-                    border: 1,
-                    borderColor: cfg.border,
-                    fontSize: "11px",
-                    fontWeight: 600,
-                  }}
-                />
-              ))}
+              {orderStatuses.filter((status) => status.trackingSteps?.length).map((status) => {
+                const statusColors = getStatusConfig(theme, status);
+                return (
+                  <Chip
+                    key={status.code}
+                    label={status.label}
+                    size="small"
+                    sx={{
+                      bgcolor: statusColors.bg,
+                      color: statusColors.color,
+                      border: 1,
+                      borderColor: statusColors.border,
+                      fontSize: "11px",
+                      fontWeight: 600,
+                    }}
+                  />
+                );
+              })}
             </Stack>
           </Box>
+          </>)}
+          <Box
+            sx={{
+              width: "100%",
+              p: 2,
+              borderRadius: "16px",
+              bgcolor: "background.paper",
+              border: 1,
+              borderColor: "divider",
+            }}
+          >
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="flex-start"
+              spacing={1}
+              sx={{ mb: 1.5 }}
+            >
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 750, lineHeight: 1.25 }}>
+                  Area-wise Customer Grouping
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Group orders by area for route planning.
+                </Typography>
+              </Box>
+              <Chip
+                size="small"
+                label={`${locationGroups.length} ${locationGroups.length === 1 ? "area" : "areas"}`}
+                variant="outlined"
+                sx={{ flexShrink: 0 }}
+              />
+            </Stack>
+            {locationGroups.length ? (
+              <Stack spacing={0.75}>
+                {locationGroups.map((group) => {
+                  const expanded = Boolean(expandedLocations[group.key]);
+                  return (
+                    <Box
+                      key={group.key}
+                      sx={{
+                        border: 1,
+                        borderColor: "divider",
+                        borderRadius: "10px",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <Button
+                        fullWidth
+                        onClick={() =>
+                          setExpandedLocations((current) => ({
+                            ...current,
+                            [group.key]: !expanded,
+                          }))
+                        }
+                        endIcon={expanded ? <ExpandLess /> : <ExpandMore />}
+                        sx={{
+                          justifyContent: "space-between",
+                          px: 1.25,
+                          py: 0.9,
+                          color: "text.primary",
+                          textTransform: "none",
+                        }}
+                      >
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                          <LocationOnOutlined sx={{ color: "primary.main", fontSize: 19 }} />
+                          <Box sx={{ minWidth: 0, textAlign: "left" }}>
+                            <Typography variant="body2" fontWeight={750} noWrap>
+                              {group.label}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {group.type} · {group.visits.length} {group.visits.length === 1 ? "order" : "orders"}
+                            </Typography>
+                          </Box>
+                        </Stack>
+                      </Button>
+                      {expanded ? (
+                        <Stack sx={{ px: 1.5, pb: 1 }} spacing={0.5}>
+                          {group.visits.map((visit) => (
+                            <Button
+                              key={visit._id}
+                              size="small"
+                              onClick={() => setSelectedVisit(visit)}
+                              sx={{
+                                justifyContent: "flex-start",
+                                textTransform: "none",
+                                color: "text.secondary",
+                              }}
+                            >
+                              {visit.order?.orderNumber || "Order"} · {visit.customer?.fullName || "Customer"}
+                            </Button>
+                          ))}
+                        </Stack>
+                      ) : null}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                No orders match the current filters.
+              </Typography>
+            )}
+          </Box>
+          {canViewTechnicians && canReadAddresses ? (
+            <Box
+              sx={{
+                mt: 1.25,
+                p: 1.75,
+                borderRadius: "16px",
+                bgcolor: "background.paper",
+                border: 1,
+                borderColor: "divider",
+              }}
+            >
+              <Stack spacing={1.25}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>
+                  Installation Task List
+                </Typography>
+                <TextField
+                  label="Date"
+                  type="date"
+                  size="small"
+                  required
+                  fullWidth
+                  value={installationReportDate}
+                  onChange={(event) => setInstallationReportDate(event.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+                <TextField
+                  select
+                  label="Technician (optional)"
+                  size="small"
+                  fullWidth
+                  value={installationReportTechnician}
+                  onChange={(event) => setInstallationReportTechnician(event.target.value)}
+                >
+                  <MenuItem value="ALL">All technicians</MenuItem>
+                  {technicians.map((technician) => (
+                    <MenuItem key={idOf(technician)} value={idOf(technician)}>
+                      {technician.name || "Technician"}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <Button
+                  fullWidth
+                  variant="contained"
+                  size="small"
+                  startIcon={<DownloadOutlined />}
+                  disabled={loading || installationReportGenerating || !installationTaskRows.length}
+                  onClick={handleGenerateInstallationTaskList}
+                  sx={{ textTransform: "none" }}
+                >
+                  {installationReportGenerating ? "Preparing..." : "Download Task List"}
+                </Button>
+              </Stack>
+            </Box>
+          ) : null}
         </Stack>
 
         {/* 3/4 RIGHT COLUMN: TIME GRID SCHEDULER */}
-        <Box
-          sx={{
-            borderRadius: "16px",
-            bgcolor: "background.paper",
-            border: 1,
-            borderColor: "divider",
-            overflow: "hidden",
-          }}
-        >
+        <Stack spacing={1.5} sx={{ minWidth: 0, display: { xs: "block", lg: "contents" } }}>
+          <Box
+            sx={{
+              borderRadius: "16px",
+              bgcolor: "background.paper",
+              border: 1,
+              borderColor: "divider",
+              overflow: "hidden",
+            }}
+          >
           <Box sx={{ maxHeight: 786, overflowY: "auto" }}>
             {/* Week Days Header Row */}
             <Box
@@ -633,30 +1181,23 @@ export const OrderCalendar = () => {
                     return (
                       <Box
                         key={`${day.dateStr}-${hour}`}
-                        onClick={() => {
-                          if (!hourVisits.length) {
-                            navigate(newOrderRoute, {
-                              state: {
-                                serviceDate: day.dateStr,
-                                timeSlot: `${hour % 12 || 12}:00 ${hour >= 12 ? "PM" : "AM"}`,
-                              },
-                            });
-                          }
-                        }}
                         sx={{
                           borderRight: 1,
                           borderColor: "divider",
                           minWidth: 0,
                           p: 0.75,
-                          cursor: hourVisits.length ? "default" : "pointer",
+                          cursor: "default",
                           bgcolor: day.isSelected ? "rgba(14,138,126,0.02)" : "transparent",
                           "&:hover": {
-                            bgcolor: hourVisits.length ? "transparent" : "action.hover",
+                            bgcolor: "transparent",
                           },
+                        }}
+                        onDoubleClick={() => {
+                          if (!hourVisits.length) handleEmptySlotDoubleClick(day.dateStr, hour);
                         }}
                       >
                         {hourVisits.map((visit) => {
-                          const statusCfg = STATUS_CONFIG[String(visit.status || "PENDING").toUpperCase()] || STATUS_CONFIG.PENDING;
+                          const statusCfg = getStatusConfig(theme, visit.workflow);
                           return (
                             <Box
                               key={visit._id}
@@ -664,6 +1205,7 @@ export const OrderCalendar = () => {
                                 e.stopPropagation();
                                 setSelectedVisit(visit);
                               }}
+                              onDoubleClick={(e) => e.stopPropagation()}
                               sx={{
                                 width: "100%",
                                 minWidth: 0,
@@ -701,7 +1243,35 @@ export const OrderCalendar = () => {
               );
             })}
           </Box>
-        </Box>
+          </Box>
+          <Menu
+            anchorEl={productMenuAnchor}
+            open={canViewProducts && Boolean(productMenuAnchor)}
+            onClose={() => setProductMenuAnchor(null)}
+          >
+            <MenuItem
+              selected={productFilter === "ALL"}
+              onClick={() => {
+                setProductFilter("ALL");
+                setProductMenuAnchor(null);
+              }}
+            >
+              All Products
+            </MenuItem>
+            {productOptions.map((product) => (
+              <MenuItem
+                key={product._id}
+                selected={String(product._id) === productFilter}
+                onClick={() => {
+                  setProductFilter(String(product._id));
+                  setProductMenuAnchor(null);
+                }}
+              >
+                {product.productName || product.name || "Product"}
+              </MenuItem>
+            ))}
+          </Menu>
+        </Stack>
       </Box>
 
       {/* Order Details & Dispatch Drawer */}
@@ -711,6 +1281,16 @@ export const OrderCalendar = () => {
         onClose={() => setSelectedVisit(null)}
         refresh={loadData}
         lookups={{ products: productsById }}
+        canWrite={canUpdate(PERMISSION_MODULE.ORDERS)}
+        canReadInvoices={canRead(PERMISSION_MODULE.INVOICES)}
+        canWriteInvoices={canCreate(PERMISSION_MODULE.INVOICES)}
+        canReadPayments={canReadPayments}
+        canCreatePayments={canCreate(PERMISSION_MODULE.PAYMENTS)}
+        canUpdatePayments={canUpdate(PERMISSION_MODULE.PAYMENTS)}
+        canReadRefunds={canRead(PERMISSION_MODULE.REFUNDS)}
+        canUpdateRefunds={canUpdate(PERMISSION_MODULE.REFUNDS)}
+        canReadTechnicians={canViewTechnicians}
+        canReadAddresses={canRead(PERMISSION_MODULE.CUSTOMER_ADDRESSES)}
       />
     </Box>
   );

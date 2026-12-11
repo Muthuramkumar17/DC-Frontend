@@ -44,7 +44,7 @@ export const getStatusThemeMeta = (theme, status, statusDefinitions = []) => {
   const key = String(status || "").toUpperCase();
   const definition = statusDefinitions.find((item) => item.code === key);
   const tones = theme?.palette?.statusTones || {};
-  const tone = tones[key] || tones.DEFAULT || {
+  const tone = tones[definition?.tone] || tones.DEFAULT || {
     bg: "#f1f5f9",
     color: "#475569",
     border: "#cbd5e1",
@@ -142,142 +142,25 @@ export const formatVariantLabel = (variant, attributes = {}, attributeValues = {
   return variant.displayName || variant.variantName || variant.name || "Standard";
 };
 
-const findHistoryDate = (history = [], statuses = []) => {
-  const statusCodes = new Set(statuses.map((status) => String(status).toUpperCase()));
-  const match = (history || []).find((entry) => statusCodes.has(String(entry?.status || "").toUpperCase()));
-  return match?.changedAt || null;
-};
-
-export const getFulfillmentGroupStatus = (order = {}, group = {}, statusDefinitions = []) => {
-  const storedStatus = String(group.status || "").toUpperCase();
-  if (storedStatus && storedStatus !== "SCHEDULED") return storedStatus;
-  if (group.type === "SITE_VISIT") {
-    const siteVisitStatus = String(order.siteVisitStatus || "").toUpperCase();
-    const definition = statusDefinitions.find((status) => status.code === siteVisitStatus);
-    const startsSiteVisitFlow = definition?.trackingSteps?.some(
-      (step) => step.flow === "SITE_VISIT" && step.sequence === 0,
-    );
-    if (siteVisitStatus && definition && !startsSiteVisitFlow) return siteVisitStatus;
-    const firstSiteVisitStatus = statusDefinitions
-      .flatMap((status) =>
-        (status.trackingSteps || [])
-          .filter((step) => step.flow === "SITE_VISIT" && step.sequence > 0)
-          .map((step) => ({ status, step })),
-      )
-      .sort((left, right) => left.step.sequence - right.step.sequence)[0]?.status.code;
-    return firstSiteVisitStatus || order.status || "";
+/** Adapts the backend workflow snapshot for presentation without deriving state. */
+export const renderBackendWorkflowProgress = (workflow) => {
+  if (!workflow || !Array.isArray(workflow.steps)) {
+    return null;
   }
-  return (
-    order.status ||
-    statusDefinitions.find((status) =>
-      status.trackingSteps?.some((step) => step.flow === "ORDER" && step.sequence === 0),
-    )?.code ||
-    ""
-  );
-};
-
-export const isTerminalOrderStatus = (status, statusDefinitions = []) => {
-  const code = String(status || "").toUpperCase();
-  return Boolean(statusDefinitions.find((definition) => definition.code === code)?.isTerminal);
-};
-
-export const computeOrderProgress = (
-  order = {},
-  visit = null,
-  includeSiteVisitStages = false,
-  orderStatuses = [],
-) => {
-  const statusDefinitions = Array.isArray(orderStatuses) ? orderStatuses : [];
-  const flow = includeSiteVisitStages ? "SITE_VISIT" : "ORDER";
-  const initialStatus =
-    statusDefinitions.find((definition) =>
-      definition.trackingSteps?.some((step) => step.flow === flow && step.sequence === 0),
-    )?.code || statusDefinitions.find((definition) => definition.isInitial)?.code;
-  const siteVisitGroup = order?.fulfillmentGroups?.find((group) => group.type === "SITE_VISIT");
-  const flowStatus = includeSiteVisitStages
-    ? (siteVisitGroup
-        ? getFulfillmentGroupStatus(order, siteVisitGroup, statusDefinitions)
-        : order?.siteVisitStatus) || visit?.status
-    : order?.status || visit?.status;
-  const status = String(
-    flowStatus || (includeSiteVisitStages ? initialStatus : order?.status || initialStatus) || "",
-  ).toUpperCase();
-  // A fulfillment group usually contains technician/in-progress transitions,
-  // while the order contains the earlier confirmation transition. Reading only
-  // the first non-empty history makes completed steps such as Confirmed appear
-  // as Pending even though the stepper has already passed them.
-  const historySources = includeSiteVisitStages
-    ? [siteVisitGroup?.statusHistory, order?.statusHistory, visit?.statusHistory]
-    : [order?.statusHistory, visit?.statusHistory];
-  const history = historySources.flatMap((entries) => (Array.isArray(entries) ? entries : []));
-  const currentDefinition = statusDefinitions.find((definition) => definition.code === status);
-  const isCancelled = Boolean(currentDefinition?.isCancellation);
-
-  const timeline = statusDefinitions
-    .flatMap((definition) =>
-      (definition.trackingSteps || [])
-        .filter((step) => step.flow === flow)
-        .map((step) => ({ definition, step })),
-    )
-    .filter(({ definition }) =>
-      isCancelled
-        ? definition.isCancellation || !definition.isTerminal
-        : !definition.isCancellation,
-    )
-    .sort(
-      (left, right) =>
-        left.step.sequence - right.step.sequence ||
-        Number(left.definition.displayOrder || 0) - Number(right.definition.displayOrder || 0),
-    );
-
-  const currentStep = timeline.find(({ definition: stepDefinition }) => stepDefinition.code === status);
-  const completedStepFallbackDate =
-    findHistoryDate(history, [status]) ||
-    order?.updatedAt ||
-    order?.createdAt ||
-    visit?.createdAt ||
-    null;
-
-  const steps = timeline.map(({ definition, step }, index) => {
-    const historyDate = findHistoryDate(history, [definition.code]);
-    let date = historyDate;
-    if (!date && step.sequence === 0) {
-      date = order?.createdAt || visit?.createdAt || null;
-    }
-    if (!date && flow === "SITE_VISIT" && step.sequence === 1) {
-      date = visit?.scheduledStart || siteVisitGroup?.date || order?.siteVisitDate || null;
-    }
-    if (!date && definition.code === status) {
-      date = order?.deliveredAt || visit?.completedAt || order?.createdAt || null;
-    }
-    // If a legacy order has no explicit history row for an earlier status,
-    // keep the completed step dated instead of incorrectly showing Pending.
-    if (!date && currentStep && step.sequence < currentStep.step.sequence) {
-      date = completedStepFallbackDate;
-    }
-
-    return {
-      key: definition.code,
+  return {
+    steps: workflow.steps.map((step, index) => ({
+      key: step.code,
       stepNumber: index + 1,
-      label: step.label || definition.label || definition.code,
-      shortLabel: step.shortLabel || step.label || definition.label || definition.code,
-      date,
-      Icon: STATUS_ICONS[definition.icon] || EditNoteOutlined,
-    };
-  });
-
-  let activeIndex = steps.findIndex((step) => step.key === status);
-  if (activeIndex < 0) {
-    const lastKnownStatus = [...history].reverse().find((entry) =>
-      steps.some((step) => step.key === entry?.status),
-    );
-    activeIndex = lastKnownStatus
-      ? steps.findIndex((step) => step.key === lastKnownStatus.status)
-      : 0;
-  }
-
-  const progressPercent = steps.length > 1
-    ? (activeIndex / (steps.length - 1)) * 100
-    : 0;
-  return { steps, activeIndex: Math.max(0, activeIndex), isCancelled, progressPercent, status };
+      label: step.label,
+      shortLabel: step.shortLabel,
+      date: step.date,
+      isCompleted: Boolean(step.isCompleted),
+      isCurrent: Boolean(step.isCurrent),
+      isPending: Boolean(step.isPending),
+      Icon: STATUS_ICONS[step.icon] || EditNoteOutlined,
+    })),
+    isCancelled: Boolean(workflow.isCancelled),
+    progressPercent: workflow.progressPercent,
+    status: workflow.currentStatus,
+  };
 };
